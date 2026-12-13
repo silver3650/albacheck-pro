@@ -1,0 +1,156 @@
+import { timeToMin, minToTime, calcStayHours, calcLegalBreakMin, getWeekKey } from './helpers.js';
+
+export function computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd) {
+  let aS = timeToMin(actualStart);
+  let aE = timeToMin(actualEnd);
+  if (aE <= aS) aE += 1440;
+
+  let sS = timeToMin(schedStart);
+  let sE = timeToMin(schedEnd);
+  if (sE <= sS) sE += 1440;
+
+  const earlyMin = Math.max(0, sS - aS);
+  const lateMin = Math.max(0, aE - sE);
+
+  const appS = Math.max(aS, sS);
+  const appE = Math.min(aE, sE);
+  const validAppE = appE > appS ? appE : aE;
+  const validAppS = appE > appS ? appS : aS;
+
+  const approvedStart = minToTime(validAppS);
+  const approvedEnd = minToTime(validAppE);
+  const stayH = calcStayHours(approvedStart, approvedEnd);
+  const autoBreakMin = calcLegalBreakMin(stayH);
+  const approvalStatus = (earlyMin > 0 || lateMin > 0) ? 'pending' : 'normal';
+
+  return { approvedStart, approvedEnd, earlyMin, lateMin, autoBreakMin, approvalStatus };
+}
+
+export function makeAtt(id, empId, date, actualStart, actualEnd, schedStart, schedEnd, source = 'MANUAL', workerNote = '', absent = false) {
+  if (absent) {
+    return {
+      id, empId, date,
+      actualStart: actualStart || schedStart,
+      actualEnd: actualEnd || schedEnd,
+      scheduledStart: schedStart,
+      scheduledEnd: schedEnd,
+      approvedStart: schedStart,
+      approvedEnd: schedEnd,
+      breakMin: 0, earlyMin: 0, lateMin: 0,
+      approvalStatus: 'normal', source, workerNote, absent: true
+    };
+  }
+  const cap = computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd);
+  return {
+    id, empId, date,
+    actualStart, actualEnd,
+    scheduledStart: schedStart,
+    scheduledEnd: schedEnd,
+    approvedStart: cap.approvedStart,
+    approvedEnd: cap.approvedEnd,
+    breakMin: cap.autoBreakMin,
+    earlyMin: cap.earlyMin,
+    lateMin: cap.lateMin,
+    approvalStatus: cap.approvalStatus,
+    source, workerNote, absent: false
+  };
+}
+
+export function analyzeAttendance(rec) {
+  if (rec.absent) return { stayHours: 0, netHours: 0, overtimeHours: 0, nightHours: 0 };
+  const stayHours = calcStayHours(rec.approvedStart, rec.approvedEnd);
+  const netHours = Math.max(0, stayHours - (rec.breakMin || 0) / 60);
+  const overtimeHours = Math.max(0, netHours - 8);
+
+  let s = timeToMin(rec.approvedStart);
+  let e = timeToMin(rec.approvedEnd);
+  if (e <= s) e += 1440;
+  let nightMin = 0;
+  for (let m = s; m < e; m++) {
+    const mod = m % 1440;
+    if (mod >= 1320 || mod < 360) nightMin++;
+  }
+  const nightHours = Math.max(0, (nightMin - (rec.breakMin || 0) * (nightMin / Math.max(1, e - s))) / 60);
+  return { stayHours, netHours, overtimeHours, nightHours };
+}
+
+export function getApprovalStatusBadge(rec) {
+  if (rec.absent) return '';
+  if (rec.approvalStatus === 'pending') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-200 text-amber-950 border border-amber-400">⏳ 승인대기</span>`;
+  if (rec.approvalStatus === 'approved_full') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">✅ 전체인정</span>`;
+  if (rec.approvalStatus === 'approved_partial') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-300">⚙️ 일부인정</span>`;
+  if (rec.approvalStatus === 'rejected') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-200 text-slate-700 border border-slate-300">❌ 초과미인정</span>`;
+  return '';
+}
+
+export function calculateMonthlyPayroll(storeData, emp, year, month) {
+  const prefix = `${year}-${String(month).padStart(2, '0')}-`;
+  const recs = storeData.attendances.filter(a => a.empId === emp.id && a.date.startsWith(prefix));
+
+  let totalNetHours = 0, totalOvertimeHours = 0, totalNightHours = 0, workDays = 0;
+  const weeks = {};
+
+  recs.forEach(r => {
+    const wk = getWeekKey(r.date);
+    if (!weeks[wk]) weeks[wk] = { netHours: 0, hasAbsent: false };
+    if (r.absent) { weeks[wk].hasAbsent = true; return; }
+    const res = analyzeAttendance(r);
+    totalNetHours += res.netHours;
+    totalOvertimeHours += res.overtimeHours;
+    totalNightHours += res.nightHours;
+    workDays++;
+    weeks[wk].netHours += res.netHours;
+  });
+
+  let totalHolidayHours = 0, eligibleWeeksCount = 0;
+  Object.values(weeks).forEach(w => {
+    if (!w.hasAbsent && w.netHours >= 15) {
+      eligibleWeeksCount++;
+      totalHolidayHours += (Math.min(w.netHours, 40) / 40) * 8;
+    }
+  });
+
+  const basePay = Math.round(totalNetHours * emp.hourlyWage);
+  const holidayPay = Math.round(totalHolidayHours * emp.hourlyWage);
+  const extraPay = storeData.workplaceSize === 'over5'
+    ? Math.round((totalOvertimeHours + totalNightHours) * emp.hourlyWage * 0.5)
+    : 0;
+  const grossPay = basePay + holidayPay + extraPay;
+
+  let deductions = { empPension: 0, empHealth: 0, empCare: 0, empEmploy: 0, incomeTax: 0, localTax: 0 };
+  let bossBurden = 0;
+
+  if (emp.taxType === '4ins') {
+    deductions.empPension = Math.floor((grossPay * 0.045) / 10) * 10;
+    deductions.empHealth = Math.floor((grossPay * 0.03545) / 10) * 10;
+    deductions.empCare = Math.floor((deductions.empHealth * 0.1295) / 10) * 10;
+    deductions.empEmploy = Math.floor((grossPay * 0.009) / 10) * 10;
+    deductions.incomeTax = grossPay > 1060000 ? Math.floor(((grossPay - 1060000) * 0.03) / 10) * 10 : 0;
+    deductions.localTax = Math.floor((deductions.incomeTax * 0.1) / 10) * 10;
+    bossBurden = Math.round(grossPay * 0.106);
+  } else if (emp.taxType === '3.3') {
+    deductions.incomeTax = Math.floor((grossPay * 0.03) / 10) * 10;
+    deductions.localTax = Math.floor((grossPay * 0.003) / 10) * 10;
+  } else if (emp.taxType === 'daily') {
+    recs.filter(r => !r.absent).forEach(r => {
+      const res = analyzeAttendance(r);
+      const dayGross = res.netHours * emp.hourlyWage;
+      if (dayGross > 150000) {
+        const taxBase = dayGross - 150000;
+        const dTax = Math.floor((taxBase * 0.06 * 0.45) / 10) * 10;
+        deductions.incomeTax += dTax;
+        deductions.localTax += Math.floor((dTax * 0.1) / 10) * 10;
+      }
+    });
+  }
+
+  const totalDeduction = Object.values(deductions).reduce((a, b) => a + b, 0);
+  const netPay = Math.max(0, grossPay - totalDeduction);
+
+  return {
+    totalNetHours, totalOvertimeHours, totalNightHours, workDays,
+    weeks, totalHolidayHours, eligibleWeeksCount,
+    basePay, holidayPay, extraPay, grossPay,
+    deductions, totalDeduction, netPay, bossBurden
+  };
+}

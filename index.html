@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>알바체크 PRO | 사장님·알바생 간편 근태·주휴·급여·세무</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <script defer src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff', 100: '#e0e7ff', 200: '#c7d2fe',
+              500: '#6366f1', 600: '#4f46e5', 700: '#4338ca',
+              800: '#3730a3', 900: '#312e81',
+            },
+            kakao: {
+              yellow: '#FEE500',
+              brown: '#191919'
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="min-h-screen flex flex-col text-slate-900">
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <!-- ===================================================================== -->
+  <!-- DEDICATED ONBOARDING / SIGNUP PAGE (사장님 카톡 간편가입 & 매장생성)    -->
+  <!-- ===================================================================== -->
+  <div id="onboarding-page" class="hidden fixed inset-0 z-[95] bg-slate-50 overflow-y-auto">
+    <div class="min-h-screen flex flex-col items-center justify-center px-4 py-8">
+      <div class="w-full max-w-md space-y-5">
+        <!-- 브랜드 헤더 -->
+        <div class="text-center space-y-2">
+          <div class="w-14 h-14 mx-auto rounded-2xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-700 text-white flex items-center justify-center shadow-lg">
+            <svg class="w-8 h-8" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2" stroke-opacity="0.35"/>
+              <path d="M12 7.5V12L14.8 14.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="18" cy="6" r="3" fill="#34D399"/>
+            </svg>
+          </div>
+          <h1 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">알바체크 PRO</h1>
+          <p class="text-xs sm:text-sm font-bold text-slate-500">사장님과 알바생을 위한 가장 심플한 GPS 출퇴근·주휴수당·급여 관리</p>
+        </div>
+
+        <!-- STEP 1: 카카오톡 간편가입 / 로그인 선택 -->
+        <div id="ob-step-1" class="bg-white rounded-3xl border-2 border-slate-200 p-6 shadow-xl space-y-5">
+          <div class="space-y-1">
+            <span class="px-2.5 py-1 rounded-lg bg-brand-50 text-brand-700 text-[11px] font-black">STEP 1 · 간편 회원가입</span>
+            <h2 class="text-lg sm:text-xl font-black text-slate-900 pt-1">복잡한 아이디·비밀번호 없이<br/>카카오톡으로 바로 시작하세요</h2>
+          </div>
+
+          <!-- 사장님 카카오 간편가입 메인 CTA -->
+          <div class="p-4 rounded-2xl bg-amber-50/70 border-2 border-amber-200 space-y-3">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-black text-slate-800">👔 사장님 (매장 신규 개설)</span>
+              <span class="text-[11px] font-extrabold text-brand-700">평생 무료 시작</span>
+            </div>
+            <button type="button" onclick="startBossKakaoSignup()" class="w-full py-3.5 px-4 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-sm font-black shadow-md transition-all flex items-center justify-center gap-2">
+              <i class="fa-solid fa-comment text-lg"></i> 카카오톡으로 3초 만에 사장님 가입
+            </button>
+            <p class="text-[11px] font-semibold text-slate-500 text-center">카카오 인증 후 바로 매장 정보를 등록하고 알바생 초대링크를 발급받습니다.</p>
+          </div>
+
+          <!-- 알바생 카카오 간편 시작 -->
+          <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2.5">
+            <div class="text-xs font-black text-emerald-950">🙋‍♂️ 알바생 (사장님께 초대링크를 받으셨나요?)</div>
+            <button type="button" onclick="closeOnboardingPage(); openInviteSignupModal()" class="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-emerald-50 border-2 border-emerald-300 text-emerald-900 text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-1.5">
+              <i class="fa-solid fa-comment text-emerald-600"></i> 카카오톡으로 알바생 시작하기
+            </button>
+          </div>
+
+          <!-- 샘플 매장 둘러보기 -->
+          <div class="pt-2 border-t border-slate-100 text-center">
+            <button type="button" onclick="enterDemoAsBoss()" class="text-xs font-black text-slate-500 hover:text-brand-700 underline underline-offset-4">
+              👀 가입 없이 샘플 매장(케어카페 성남점) 먼저 둘러보기 →
+            </button>
+          </div>
+        </div>
+
+        <!-- STEP 2: 카카오 인증 완료 → 첫 매장 정보 입력 및 생성 -->
+        <div id="ob-step-2" class="hidden bg-white rounded-3xl border-2 border-brand-300 p-6 shadow-xl space-y-4">
+          <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div>
+              <span class="px-2.5 py-0.5 rounded-lg bg-kakao-yellow text-kakao-brown text-[11px] font-black">✅ 카카오 간편인증 완료 · STEP 2</span>
+              <h2 class="text-lg font-black text-slate-900 mt-1">사장님의 첫 매장을 생성하세요</h2>
+            </div>
+            <button type="button" onclick="backToOnboardingStep1()" class="text-xs font-black text-slate-400 hover:text-slate-700">← 이전</button>
+          </div>
+
+          <form onsubmit="submitOnboardingStoreCreate(event)" class="space-y-3.5">
+            <!-- 카카오에서 가져온 사장님 정보 -->
+            <div class="p-3 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-black text-amber-950">💬 카카오 계정 연동 정보</span>
+                <span class="text-[10px] font-extrabold text-emerald-700">인증됨</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-600 mb-1">대표자 성명 *</label>
+                  <input type="text" id="ob-owner" required placeholder="홍길동" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-600 mb-1">휴대폰 번호 *</label>
+                  <input type="text" id="ob-phone" required placeholder="010-1234-5678" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+                </div>
+              </div>
+            </div>
+
+            <!-- 사업자등록증 촬영·첨부 자동매핑 -->
+            <div class="p-3.5 rounded-2xl bg-brand-50/80 border-2 border-brand-200 space-y-2">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <div class="text-xs font-black text-brand-950">📄 사업자등록증 자동매핑 (선택)</div>
+                <div class="flex items-center gap-1.5">
+                  <button type="button" onclick="fillDemoBizLicenseOcr('ob')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-brand-100 border border-brand-300 text-brand-800 text-[11px] font-black">⚡ 샘플 채우기</button>
+                  <label class="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black cursor-pointer shadow-sm">
+                    <i class="fa-solid fa-camera mr-1"></i> 촬영·첨부
+                    <input type="file" accept="image/*" capture="environment" onchange="handleBizLicenseUpload(event, 'ob')" class="hidden" />
+                  </label>
+                </div>
+              </div>
+              <div id="ob-ocr-status" class="hidden p-2.5 rounded-xl bg-white border border-brand-200 text-[11px] font-bold text-slate-700"></div>
+            </div>
+
+            <!-- 매장 필수 정보 -->
+            <div class="space-y-2.5">
+              <div>
+                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">상호명 (매장명) *</label>
+                <input type="text" id="ob-store-name" required placeholder="예: 바삭치킨 위례역점" class="w-full px-3.5 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-700 mb-1">사업장 업종 *</label>
+                  <select id="ob-biz-type" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+                    <option value="food">일반음식점·카페·치킨</option>
+                    <option value="retail">편의점·마트·소매업</option>
+                    <option value="academy">학원·스터디카페</option>
+                    <option value="general">기타 일반 사업장</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-700 mb-1">상시 근로자 수</label>
+                  <select id="ob-size" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+                    <option value="under5">5인 미만 사업장</option>
+                    <option value="over5">5인 이상 사업장</option>
+                  </select>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">사업자등록번호 (선택)</label>
+                <input type="text" id="ob-bizno" placeholder="000-00-00000" class="w-full px-3.5 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+              </div>
+              <div>
+                <label class="block text-[11px] font-extrabold text-slate-700 mb-1">매장 주소 *</label>
+                <input type="text" id="ob-address" required placeholder="예: 경기도 성남시 수정구 위례순환로 42" class="w-full px-3.5 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+              </div>
+            </div>
+
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-black shadow-lg transition-all">
+              🏪 매장 생성 완료하고 시작하기 →
+            </button>
+          </form>
+        </div>
+
+        <p class="text-center text-[11px] font-semibold text-slate-400">
+          2026년 최신 최저시급(10,320원) · 근로기준법 · 4대보험 요율 자동 반영
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOP SLIM HEADER -->
+  <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 sm:gap-2.5 min-w-0">
+        <!-- 모바일/PC 겸용 브랜드 심볼 로고 (모바일 텍스트 깨짐 방지) -->
+        <button onclick="switchTab('dashboard')" title="알바체크 PRO 홈" class="flex items-center gap-2 shrink-0 group focus:outline-none">
+          <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-brand-600 via-indigo-600 to-violet-700 text-white flex items-center justify-center shadow-sm ring-1 ring-brand-500/20 group-hover:scale-105 transition-transform">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="8.5" stroke="currentColor" stroke-width="2.2" stroke-opacity="0.35"/>
+              <path d="M12 7.5V12L14.8 14.2" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+              <circle cx="18" cy="6" r="3" fill="#34D399"/>
+            </svg>
+          </div>
+          <div class="hidden sm:flex items-center gap-1.5">
+            <span class="font-black text-slate-900 text-base tracking-tight whitespace-nowrap">알바체크 PRO</span>
+            <span class="hidden lg:inline-block px-2 py-0.5 rounded-md bg-indigo-50 text-brand-700 text-[11px] font-black whitespace-nowrap">2026 근로기준법·세무</span>
+            <span id="cloud-sync-badge" title="데이터 저장 상태" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-black whitespace-nowrap">💾 로컬모드</span>
+          </div>
+        </button>
+        <div id="mobile-header-sub" class="text-xs font-black text-slate-800 truncate sm:hidden">케어카페 성남점</div>
+
+        <div id="boss-store-switcher" class="hidden sm:flex items-center gap-1.5 ml-2 pl-3 border-l border-slate-200">
+          <select id="header-store-select" onchange="switchActiveStore(this.value)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-800 border border-slate-200 focus:outline-none"></select>
+          <button onclick="openStoreInfoModal(true)" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-brand-700 text-xs font-black border border-indigo-200">+매장생성</button>
+        </div>
+
+        <div id="worker-store-badge" class="hidden items-center gap-1.5 ml-2 pl-3 border-l border-slate-200">
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-black">
+            🏪 <span id="worker-store-name-text">케어카페 성남점</span>
+          </span>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <div id="header-workplace-size" class="hidden lg:flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
+          <button id="btn-size-under5" onclick="setWorkplaceSize('under5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 미만</button>
+          <button id="btn-size-over5" onclick="setWorkplaceSize('over5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 이상</button>
+        </div>
+
+        <div id="boss-mode-switcher" class="flex items-center p-0.5 sm:p-1 rounded-xl bg-slate-100 border border-slate-200">
+          <button id="btn-mode-boss" onclick="switchMode('boss')" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold">👔 사장님</button>
+          <button id="btn-mode-worker" onclick="switchMode('worker')" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold">🙋‍♂️ 알바뷰</button>
+        </div>
+
+        <button onclick="openAuthGateModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm">
+          <span id="header-role-icon">👔</span>
+          <span id="header-user-badge" class="hidden sm:inline">사장님 계정</span>
+          <span class="text-slate-300">⇄</span>
+        </button>
+
+        <button id="btn-header-reset" onclick="openResetConfirm()" title="샘플 데이터 초기화" class="hidden sm:flex w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 items-center justify-center text-xs font-black">
+          <i class="fa-solid fa-rotate-right"></i>
+        </button>
+      </div>
+    </div>
+
+    <div id="worker-selector-bar" class="hidden bg-emerald-50 border-t border-emerald-200 px-3 sm:px-6 py-1.5">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 min-w-0">
+          <span id="worker-bar-prefix" class="font-black text-emerald-900 shrink-0">알바뷰:</span>
+          <select id="worker-mode-select" onchange="onWorkerModeSelectChange(this.value)" class="px-2 py-1 rounded-lg bg-white border border-emerald-300 font-black text-slate-900 text-xs truncate"></select>
+          <span id="worker-fixed-name-label" class="hidden font-black text-emerald-950 truncate"></span>
+        </div>
+        <button onclick="openWorkerMyStoreModal()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-900 font-extrabold text-[11px] shrink-0">
+          🏪 매장정보
+        </button>
+      </div>
+    </div>
+
+    <div id="boss-pending-banner" class="hidden bg-amber-500 text-slate-950 px-3 sm:px-6 py-1.5">
+      <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 text-xs font-black">
+        <span>⏳ 계약시간 외 조기출근·연장근무 승인 대기 <strong id="boss-pending-count-text" class="underline">0건</strong></span>
+        <button onclick="scrollToApprovalSection()" class="px-2.5 py-1 rounded-lg bg-slate-950 text-amber-300 text-[11px] font-black shrink-0">확인 →</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN BODY SHELL -->
+  <div class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-10 flex gap-6">
+    <!-- PC Sidebar -->
+    <aside class="hidden md:flex flex-col w-64 shrink-0 gap-4">
+      <div id="sidebar-store-card" class="p-4 rounded-3xl bg-slate-900 text-white space-y-2.5 shadow-md">
+        <div class="flex items-center justify-between">
+          <span class="px-2 py-0.5 rounded-md bg-brand-500/30 text-brand-200 text-[11px] font-black">현재 관리 매장</span>
+          <button onclick="openStoreInfoModal(false)" class="text-xs font-bold text-slate-300 hover:text-white underline">매장설정</button>
+        </div>
+        <div id="sidebar-store-name" class="text-base font-black truncate">케어카페 성남점</div>
+        <div id="sidebar-store-code" class="text-[11px] font-bold text-slate-400">초대코드: CARE-7291 · 반경 100m</div>
+        <button onclick="openInviteShareModal()" class="w-full py-2 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs font-black transition-all flex items-center justify-center gap-1.5 shadow">
+          <i class="fa-solid fa-comment"></i> 카톡 초대링크 전송하기
+        </button>
+      </div>
+
+      <nav class="bg-white rounded-3xl border border-slate-200 p-3 shadow-sm flex flex-col gap-1">
+        <div id="sidebar-title" class="px-3 py-1.5 text-[11px] font-black text-slate-400 uppercase tracking-wider">사장님 관리 메뉴</div>
+        <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn-pc flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all bg-brand-50 text-brand-800 border border-brand-200">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-chart-pie w-4"></i> <span id="nav-dash-label">대시보드</span></span>
+          <span class="pending-badge-pc hidden px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-xs font-black">0</span>
+        </button>
+        <button onclick="switchTab('calendar')" data-tab="calendar" class="nav-btn-pc flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all text-slate-700 hover:bg-slate-100 border border-transparent">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-calendar-days w-4"></i> <span id="nav-cal-label">근무 캘린더</span></span>
+        </button>
+        <button onclick="switchTab('employees')" data-tab="employees" class="nav-btn-pc flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all text-slate-700 hover:bg-slate-100 border border-transparent">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-id-card w-4"></i> <span id="nav-emp-label">직원 & 계약서</span></span>
+        </button>
+        <button onclick="switchTab('payroll')" data-tab="payroll" class="nav-btn-pc boss-only-nav flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all text-slate-700 hover:bg-slate-100 border border-transparent">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-won-sign w-4"></i> <span>급여 & 주휴수당</span></span>
+        </button>
+        <button onclick="switchTab('tax')" data-tab="tax" class="nav-btn-pc boss-only-nav flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all text-slate-700 hover:bg-slate-100 border border-transparent">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-file-invoice-dollar w-4"></i> <span>세무 & 4대보험</span></span>
+        </button>
+        <button onclick="switchTab('guide')" data-tab="guide" class="nav-btn-pc boss-only-nav flex items-center justify-between px-4 py-3 rounded-xl text-sm font-extrabold transition-all text-slate-700 hover:bg-slate-100 border border-transparent">
+          <span class="flex items-center gap-2.5"><i class="fa-solid fa-book-open w-4"></i> <span>노무·세무 가이드</span></span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="flex-1 min-w-0 space-y-5">
+      <!-- GPS Clock-In/Out Card -->
+      <section id="worker-gps-widget" class="hidden bg-white rounded-3xl border-2 border-emerald-300 p-4 sm:p-5 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-black text-emerald-700">📍 GPS 매장 출퇴근</span>
+              <span id="gps-scheduled-badge" class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-black">오늘 계약: 17:00 ~ 22:00</span>
+            </div>
+            <h3 id="gps-store-title" class="text-base sm:text-lg font-black text-slate-900 mt-0.5">케어카페 성남점</h3>
+          </div>
+          <div class="flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+            <button id="gps-sim-real" onclick="setGpsSimMode('real')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600">실제GPS</button>
+            <button id="gps-sim-inside" onclick="setGpsSimMode('inside')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold bg-emerald-600 text-white shadow-sm">매장안 18m</button>
+            <button id="gps-sim-outside" onclick="setGpsSimMode('outside')" class="px-2 py-1 rounded-lg text-[11px] font-extrabold text-slate-600">매장밖 320m</button>
+          </div>
+        </div>
+
+        <div id="gps-status-badge" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-100 text-emerald-900 border border-emerald-300">
+          📍 매장 반경 내 (18m / 허용 100m) · 출퇴근 가능
+        </div>
+
+        <div class="p-3.5 rounded-2xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <div id="gps-shift-status-text" class="text-xs font-bold text-slate-300">현재 상태: 출근 전</div>
+            <div id="gps-live-timer" class="text-2xl sm:text-3xl font-black tabular-nums tracking-wider text-amber-300 mt-0.5">00:00:00</div>
+            <div id="gps-shift-start-label" class="text-[11px] font-semibold text-slate-400 mt-0.5">출근 시각: -</div>
+          </div>
+          <div class="flex gap-2">
+            <button id="btn-gps-clockin" onclick="handleGpsClockIn()" class="flex-1 sm:flex-none px-5 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-slate-950 font-black text-sm shadow-md">
+              🟢 출근완료
+            </button>
+            <button id="btn-gps-clockout" onclick="handleGpsClockOut()" disabled class="flex-1 sm:flex-none px-5 py-3 rounded-2xl bg-rose-500 hover:bg-rose-400 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-sm shadow-md">
+              🔴 퇴근확인
+            </button>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
+          <span>💡 미협의 조기출근·연장은 사장님 승인 전까지 계약시간으로 자동 제한됩니다.</span>
+          <div class="flex gap-1.5">
+            <button onclick="handleSimulate4hClockOut()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold">테스트: 4h 정상퇴근</button>
+            <button onclick="handleSimulateEarlyClockOut()" class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 font-extrabold">⚡ 테스트: 1h 조기출근</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 1: DASHBOARD -->
+      <section id="tab-dashboard" class="tab-content space-y-5">
+        <div id="dash-boss" class="space-y-5">
+          <!-- 매장 헤더 & 초대링크 전송 카드 (PC 전용 노출, 모바일은 깔끔한 KPI 우선 노출) -->
+          <div class="hidden sm:flex bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <h1 id="dash-store-heading" class="text-xl sm:text-2xl font-black text-slate-900">케어카페 성남점</h1>
+                <span id="dash-store-biztype" class="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-brand-700 border border-indigo-200 text-xs font-black">☕ 일반음식점·카페</span>
+                <span id="dash-store-bizno" class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-extrabold">사업자 129-86-54321</span>
+              </div>
+              <p id="dash-store-addr" class="text-xs font-semibold text-slate-500">경기도 성남시 수정구 위례광장로 104, 1층</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="openStoreInfoModal(false)" id="dash-gps-btn-label" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">매장정보·GPS (100m)</button>
+              <button onclick="openInviteShareModal()" class="px-4 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs font-black shadow-sm flex items-center gap-1.5">
+                <i class="fa-solid fa-comment"></i> 알바생 카톡 초대링크
+              </button>
+            </div>
+          </div>
+
+          <div id="dash-contract-alert" class="hidden p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-3">
+            <div class="text-xs sm:text-sm font-extrabold text-rose-900">
+              📄 필수 제출 서류(<span id="dash-req-docs-label">근로계약서·보건증</span>) 미완료 직원이 <strong id="dash-missing-count" class="underline">0명</strong> 있습니다.
+            </div>
+            <button onclick="switchTab('employees')" class="px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-black shrink-0">첨부하기 →</button>
+          </div>
+
+          <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-xs font-extrabold text-slate-500">12월 예상 총 인건비</div>
+              <div id="kpi-total-cost" class="text-lg sm:text-2xl font-black text-slate-900 tabular-nums mt-1">0원</div>
+              <div class="text-[11px] font-semibold text-slate-400 mt-0.5">주휴·4대보험 사업주분 포함</div>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-xs font-extrabold text-slate-500">12월 주휴수당 합계</div>
+              <div id="kpi-total-holiday" class="text-lg sm:text-2xl font-black text-brand-700 tabular-nums mt-1">0원</div>
+              <div class="text-[11px] font-semibold text-slate-400 mt-0.5">주 15h 이상 개근 자동산출</div>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-xs font-extrabold text-slate-500">소속 알바생 / 계약서</div>
+              <div id="kpi-emp-count" class="text-lg sm:text-2xl font-black text-slate-900 mt-1">0명</div>
+              <div id="kpi-contract-ratio" class="text-[11px] font-bold text-emerald-700 mt-0.5">계약서 0/0</div>
+            </div>
+            <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+              <div class="text-xs font-extrabold text-slate-500">오늘(12/13) 출근 현황</div>
+              <div id="kpi-today-workers" class="text-xs sm:text-sm font-black text-emerald-800 mt-1.5 line-clamp-2">-</div>
+            </div>
+          </div>
+
+          <div id="boss-approval-section" class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base sm:text-lg font-black text-slate-900">⏳ 조기출근 · 연장근무 승인 대기함</h2>
+              <span id="approval-section-count" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-black">0건 대기</span>
+            </div>
+            <div id="boss-approval-list" class="space-y-3"></div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base sm:text-lg font-black text-slate-900">👥 직원별 12월 근태 · 급여 지급 현황</h2>
+              <button onclick="switchTab('calendar')" class="text-xs font-black text-brand-700 hover:underline">캘린더 바로가기 →</button>
+            </div>
+            <div id="dash-emp-mobile-cards" class="md:hidden space-y-2.5"></div>
+            <div class="hidden md:block overflow-x-auto">
+              <table class="w-full text-sm text-left">
+                <thead class="bg-slate-50 text-slate-600 text-xs font-black border-y border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">직원 / 계약시간</th>
+                    <th class="py-3 px-4 text-center">계약서</th>
+                    <th class="py-3 px-4 text-right">인정 실근로</th>
+                    <th class="py-3 px-4 text-right">주휴수당</th>
+                    <th class="py-3 px-4 text-right">예상 실수령액</th>
+                    <th class="py-3 px-4 text-center">급여이체 상태</th>
+                  </tr>
+                </thead>
+                <tbody id="dash-emp-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="text-base font-black text-slate-900">📅 사장님 12월 노무·세무 마감 일정</h2>
+              <button onclick="openGuideSubTab('sim')" class="text-xs font-black text-brand-700 hover:underline">주휴수당 절감 시뮬레이터 →</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                <span class="px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 font-black text-[11px]">매월 10일</span>
+                <div class="font-black text-slate-900">원천세 신고·납부 기한</div>
+                <div class="text-slate-500 font-semibold">전월 지급 급여의 소득세·지방세 홈택스 신고</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                <span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black text-[11px]">매월 15일</span>
+                <div class="font-black text-slate-900">4대보험 취득·상실 신고</div>
+                <div class="text-slate-500 font-semibold">입·퇴사자 발생 시 다음 달 15일까지 신고</div>
+              </div>
+              <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+                <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-900 font-black text-[11px]">급여 지급일</span>
+                <div class="font-black text-slate-900">임금명세서 교부 의무</div>
+                <div class="text-slate-500 font-semibold">시급·시간·주휴 산출내역 포함 명세서 전달</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div id="dash-worker" class="hidden space-y-5">
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between">
+              <span id="wd-store-pill" class="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 text-xs font-black">🏪 케어카페 성남점</span>
+              <button onclick="openPayslipModal()" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black shadow-sm">
+                📄 내 급여명세서 보기
+              </button>
+            </div>
+            <div>
+              <h2 class="text-2xl font-black text-slate-900"><span id="wd-name">김민지</span>님, 안녕하세요!</h2>
+              <p id="wd-role" class="text-xs sm:text-sm font-bold text-slate-500 mt-0.5">-</p>
+            </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200">
+                <div class="text-xs font-extrabold text-slate-500">12월 인정 실근로</div>
+                <div id="wd-total-hours" class="text-lg sm:text-xl font-black text-slate-900 mt-1">0시간</div>
+              </div>
+              <div class="p-4 rounded-2xl bg-brand-50 border border-brand-200">
+                <div class="text-xs font-extrabold text-brand-700">12월 예상 실수령액</div>
+                <div id="wd-net-pay" class="text-lg sm:text-xl font-black text-brand-900 tabular-nums mt-1">0원</div>
+              </div>
+            </div>
+            <div id="wd-holiday-gauge-box" class="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-black text-indigo-950">이번 주 주휴수당 (<span id="wd-week-hours">0시간 / 15시간</span>)</span>
+                <span id="wd-holiday-badge" class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800">-</span>
+              </div>
+              <div class="w-full h-3 rounded-full bg-white overflow-hidden border border-indigo-200">
+                <div id="wd-holiday-bar" class="h-full bg-brand-600 transition-all duration-500" style="width: 0%"></div>
+              </div>
+              <p id="wd-holiday-msg" class="text-xs font-bold text-indigo-900">-</p>
+            </div>
+          </div>
+
+          <div id="wd-pending-section" class="hidden bg-white rounded-3xl border-2 border-amber-300 p-5 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-base font-black text-slate-900">⏳ 사장님 확인 대기 중인 내 근무시간</h3>
+              <span id="wd-pending-badge" class="px-2.5 py-0.5 rounded-lg bg-amber-200 text-amber-950 text-xs font-black">0건</span>
+            </div>
+            <div id="wd-pending-list" class="space-y-2.5"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: CALENDAR -->
+      <section id="tab-calendar" class="tab-content hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <button onclick="changeCalendarMonth(-1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">◀</button>
+              <h2 id="cal-month-label" class="text-xl sm:text-2xl font-black text-slate-900 tabular-nums px-1">2026.12</h2>
+              <button onclick="changeCalendarMonth(1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">▶</button>
+              <button onclick="goCalendarToday()" class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-black border border-brand-200">오늘(12/13)</button>
+            </div>
+            <button id="btn-cal-store-gps" onclick="openStoreInfoModal(false)" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black">📍 매장 GPS 설정</button>
+          </div>
+          <div id="cal-boss-filter" class="flex flex-wrap gap-1.5 pt-1">
+            <div id="cal-filter-chips" class="flex flex-wrap gap-1.5"></div>
+          </div>
+          <div id="cal-worker-summary" class="hidden p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-xs font-black">
+            <span id="cal-worker-summary-text" class="text-emerald-950">-</span>
+            <span id="cal-worker-summary-pay" class="text-brand-800">-</span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div class="lg:col-span-8 bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+            <div class="grid grid-cols-7 bg-slate-50 border-b border-slate-200 text-center py-2 text-xs font-black">
+              <div class="text-rose-600">일</div>
+              <div class="text-slate-700">월</div>
+              <div class="text-slate-700">화</div>
+              <div class="text-slate-700">수</div>
+              <div class="text-slate-700">목</div>
+              <div class="text-slate-700">금</div>
+              <div class="text-sky-600">토</div>
+            </div>
+            <div id="calendar-grid" class="grid grid-cols-7 divide-x divide-y divide-slate-200 bg-slate-200"></div>
+          </div>
+
+          <div class="lg:col-span-4 bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 id="cal-detail-date" class="text-lg font-black text-slate-900">2026-12-12 (토)</h3>
+              <span id="cal-detail-count" class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-black">0건</span>
+            </div>
+            <div id="cal-detail-list" class="space-y-2.5"></div>
+            <form onsubmit="handleCalendarInlineSubmit(event)" class="pt-3 border-t-2 border-slate-100 space-y-3">
+              <input type="hidden" id="cif-edit-id" value="" />
+              <div class="flex items-center justify-between">
+                <h4 id="cal-form-title" class="text-sm font-black text-slate-900"><i class="fa-solid fa-pen-to-square text-brand-600"></i> 이 날짜에 근태 바로 기록</h4>
+                <button type="button" id="btn-cal-form-cancel-edit" onclick="resetCalendarInlineForm()" class="hidden text-xs font-black text-rose-600 underline">수정 취소</button>
+              </div>
+              <div id="cif-emp-wrap">
+                <label class="block text-[11px] font-extrabold text-slate-600 mb-1">대상 직원</label>
+                <select id="cif-emp" onchange="onCifEmpChange()" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white"></select>
+              </div>
+              <div id="cif-scheduled-info" class="flex items-center justify-between px-3 py-1.5 rounded-xl bg-indigo-50 text-[11px] font-bold text-indigo-900"></div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-600 mb-1">출근 시각</label>
+                  <input type="time" id="cif-start" oninput="onCifTimeChange()" required class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl" />
+                </div>
+                <div>
+                  <label class="block text-[11px] font-extrabold text-slate-600 mb-1">퇴근 시각</label>
+                  <input type="time" id="cif-end" oninput="onCifTimeChange()" required class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl" />
+                </div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-2">
+                  <label class="text-[11px] font-extrabold text-slate-600">휴게(분)</label>
+                  <input type="number" id="cif-break" oninput="updateCifPreview()" min="0" max="180" step="10" value="30" class="w-16 px-2 py-1 text-xs font-bold border-2 border-slate-300 rounded-lg text-center" />
+                </div>
+                <label class="flex items-center gap-1.5 text-[11px] font-extrabold text-slate-700 cursor-pointer">
+                  <input type="checkbox" id="cif-auto-break" checked onchange="onCifTimeChange()" class="rounded" /> 법정휴게 자동
+                </label>
+                <label class="flex items-center gap-1.5 text-[11px] font-extrabold text-rose-700 cursor-pointer">
+                  <input type="checkbox" id="cif-absent" onchange="updateCifPreview()" class="rounded" /> 결근
+                </label>
+              </div>
+              <input type="text" id="cif-memo" placeholder="메모 또는 조기출근·연장 사유 (선택)" class="w-full px-3 py-2 text-xs font-bold border-2 border-slate-300 rounded-xl" />
+              <div id="cif-preview" class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700 space-y-0.5"></div>
+              <button type="submit" id="btn-cif-submit" class="w-full py-2.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-black shadow-sm">
+                캘린더에 저장
+              </button>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: EMPLOYEES -->
+      <section id="tab-employees" class="tab-content hidden space-y-5">
+        <div id="emp-boss-view" class="space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 class="text-xl font-black text-slate-900">👥 소속 직원 및 필수 서류 보관함</h2>
+              <p id="emp-tab-req-subtitle" class="text-xs font-bold text-slate-500 mt-0.5">업종별 필수 서류(근로계약서·보건증 등)를 촬영·압축 첨부해 보관합니다.</p>
+            </div>
+            <div class="flex gap-2">
+              <button onclick="openInviteShareModal()" class="px-3.5 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs font-black flex items-center gap-1">
+                <i class="fa-solid fa-comment"></i> 카톡 초대링크
+              </button>
+              <button onclick="openEmployeeModal(null)" class="px-4 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs sm:text-sm font-black shadow-sm">+ 신규 직원 등록</button>
+            </div>
+          </div>
+          <div id="emp-cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+        </div>
+        <div id="emp-worker-view" class="hidden">
+          <div id="emp-worker-detail-card" class="bg-white rounded-3xl border border-slate-200 p-5 sm:p-6 shadow-sm space-y-5"></div>
+        </div>
+      </section>
+
+      <!-- TAB 4: PAYROLL -->
+      <section id="tab-payroll" class="tab-content hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div>
+            <h2 class="text-xl font-black text-slate-900">💰 2026년 12월 급여대장 및 주휴수당 산출</h2>
+            <p class="text-xs font-bold text-slate-500 mt-0.5">근로기준법 제55조 주휴수당 및 제48조 법정 임금명세서가 자동 계산됩니다.</p>
+          </div>
+          <div id="payroll-mobile-cards" class="md:hidden space-y-3"></div>
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-50 text-slate-600 text-xs font-black border-y border-slate-200">
+                <tr>
+                  <th class="py-3 px-3">직원 / 시급</th>
+                  <th class="py-3 px-3 text-right">인정근로</th>
+                  <th class="py-3 px-3 text-right">기본급</th>
+                  <th class="py-3 px-3 text-right">주휴수당</th>
+                  <th class="py-3 px-3 text-right">가산수당</th>
+                  <th class="py-3 px-3 text-right">세전총액</th>
+                  <th class="py-3 px-3 text-right">예상 실수령</th>
+                  <th class="py-3 px-3 text-center">임금명세서</th>
+                </tr>
+              </thead>
+              <tbody id="payroll-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="payroll-tfoot" class="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: TAX -->
+      <section id="tab-tax" class="tab-content hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+          <div>
+            <h2 class="text-xl font-black text-slate-900">🧾 세무 · 4대보험 원천징수 및 사업주 부담금 계산</h2>
+            <p class="text-xs font-bold text-slate-500 mt-0.5">직원별 세무 유형을 변경하면 근로자 공제액과 사장님 추가 부담금이 즉시 재계산됩니다.</p>
+          </div>
+          <div id="tax-mobile-cards" class="md:hidden space-y-3"></div>
+          <div class="hidden md:block overflow-x-auto">
+            <table class="w-full text-sm text-left">
+              <thead class="bg-slate-50 text-slate-600 text-xs font-black border-y border-slate-200">
+                <tr>
+                  <th class="py-3 px-4">직원명</th>
+                  <th class="py-3 px-4">세무 신고 유형</th>
+                  <th class="py-3 px-4 text-right">세전 급여</th>
+                  <th class="py-3 px-4 text-right">근로자 공제액</th>
+                  <th class="py-3 px-4 text-right">세후 실수령액</th>
+                  <th class="py-3 px-4 text-right">사장님 4대보험 부담</th>
+                </tr>
+              </thead>
+              <tbody id="tax-tbody" class="divide-y divide-slate-100"></tbody>
+              <tfoot id="tax-tfoot" class="bg-slate-100 font-black text-slate-900 border-t-2 border-slate-300"></tfoot>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 6: GUIDE -->
+      <section id="tab-guide" class="tab-content hidden space-y-5">
+        <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-xl font-black text-slate-900">📚 사장님 노무·세무 가이드 & 채용 시뮬레이터</h2>
+            <p class="text-xs font-bold text-slate-500 mt-0.5">구인·계약 전 주휴수당 절감 배치 설계 및 필수 노무·세무 법령 백과입니다.</p>
+          </div>
+          <div class="flex p-1 rounded-2xl bg-slate-100 border border-slate-200 self-start">
+            <button id="btn-guide-sub-sim" onclick="openGuideSubTab('sim')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all bg-white text-brand-800 shadow-sm">📊 주휴수당 절감 시뮬레이터</button>
+            <button id="btn-guide-sub-wiki" onclick="openGuideSubTab('wiki')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-black transition-all text-slate-700">📖 필수 노무·세무 백과</button>
+          </div>
+        </div>
+
+        <div id="guide-sub-sim" class="space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-4">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div class="space-y-2">
+                <label class="block text-xs font-black text-slate-700">1. 매장 주간 필요 총 알바 시간 (20~200시간)</label>
+                <div class="flex items-center gap-3">
+                  <input type="range" id="sim-total-hours-range" min="20" max="200" step="5" value="60" oninput="syncSimHours(this.value)" class="flex-1 accent-brand-600" />
+                  <input type="number" id="sim-total-hours-num" min="20" max="200" value="60" oninput="syncSimHours(this.value)" class="w-20 px-3 py-2 text-sm font-black border-2 border-slate-300 rounded-xl text-center tabular-nums" />
+                </div>
+              </div>
+              <div class="space-y-2">
+                <label class="block text-xs font-black text-slate-700">2. 적용 시급 (2026년 최저시급 10,320원)</label>
+                <div class="flex items-center gap-3">
+                  <input type="number" id="sim-wage" value="10320" step="10" oninput="renderHiringSimulator()" class="w-36 px-3 py-2 text-sm font-black border-2 border-slate-300 rounded-xl tabular-nums" />
+                  <label class="flex items-center gap-1.5 text-xs font-extrabold text-slate-700 cursor-pointer">
+                    <input type="checkbox" id="sim-include-severance" checked onchange="renderHiringSimulator()" class="rounded" /> 퇴직금 적립(1/12) 포함
+                  </label>
+                </div>
+                <p id="sim-wage-warn" class="hidden text-[11px] font-black text-rose-600">⚠️ 2026년 법정 최저시급(10,320원) 미만입니다.</p>
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <label class="block text-xs font-black text-slate-700">3. 채용 배치 전략 선택</label>
+              <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <button id="sim-model-A" onclick="setSimModel('A')" class="text-left p-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 bg-white transition-all space-y-1">
+                  <div class="text-xs font-black text-emerald-700">모델 A · 완전 분할형</div>
+                  <div class="text-sm font-black text-slate-900">전원 주 14시간 이하 배치</div>
+                  <div class="text-[11px] font-semibold text-slate-500">주휴수당·퇴직금 0원 (카페·홀 보조 추천)</div>
+                </button>
+                <button id="sim-model-B" onclick="setSimModel('B')" class="text-left p-4 rounded-2xl border-2 border-brand-600 bg-brand-50 transition-all space-y-1 shadow-sm">
+                  <div class="text-xs font-black text-brand-700">모델 B · 하이브리드형 (추천)</div>
+                  <div class="text-sm font-black text-slate-900">핵심 숙련자 1명 + 초단시간 N명</div>
+                  <div class="text-[11px] font-semibold text-slate-600">운영 안정성과 주휴수당 절감 동시 달성</div>
+                </button>
+                <button id="sim-model-C" onclick="setSimModel('C')" class="text-left p-4 rounded-2xl border-2 border-slate-200 hover:border-brand-400 bg-white transition-all space-y-1">
+                  <div class="text-xs font-black text-amber-700">모델 C · 주말·피크 집중형</div>
+                  <div class="text-sm font-black text-slate-900">주 2일(금·토·일) 피크 전담</div>
+                  <div class="text-[11px] font-semibold text-slate-500">평일 사장님 상주 매장에 최적화</div>
+                </button>
+              </div>
+            </div>
+
+            <div id="sim-core-hours-wrap" class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+              <span class="text-xs font-black text-indigo-950">핵심 숙련자 1명 주간 근무시간 (20~40시간):</span>
+              <div class="flex items-center gap-2">
+                <input type="range" id="sim-core-hours-range" min="20" max="40" step="5" value="30" oninput="syncSimCoreHours(this.value)" class="accent-brand-600" />
+                <input type="number" id="sim-core-hours-num" min="20" max="40" value="30" oninput="syncSimCoreHours(this.value)" class="w-16 px-2 py-1 text-xs font-black border border-indigo-300 rounded-lg text-center bg-white" />
+              </div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div class="p-4 rounded-3xl bg-emerald-900 text-white shadow-sm">
+              <div class="text-xs font-bold text-emerald-200">월간 실질 인건비 절감액</div>
+              <div id="sim-kpi-month-save" class="text-2xl font-black text-amber-300 tabular-nums mt-1">0원</div>
+            </div>
+            <div class="p-4 rounded-3xl bg-slate-900 text-white shadow-sm">
+              <div class="text-xs font-bold text-slate-300">연간 누적 절감액 (12개월)</div>
+              <div id="sim-kpi-year-save" class="text-2xl font-black text-emerald-300 tabular-nums mt-1">0원</div>
+            </div>
+            <div class="p-4 rounded-3xl bg-white border-2 border-brand-200 shadow-sm">
+              <div class="text-xs font-extrabold text-slate-500">주휴수당 절감률</div>
+              <div id="sim-kpi-holiday-pct" class="text-2xl font-black text-brand-700 mt-1">0% 절감</div>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm">
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs sm:text-sm text-left">
+                <thead class="bg-slate-50 text-slate-700 font-black border-b border-slate-200">
+                  <tr>
+                    <th class="py-3 px-4">비교 항목</th>
+                    <th id="sim-th-base" class="py-3 px-4 text-right">기존 통근무</th>
+                    <th id="sim-th-rec" class="py-3 px-4 text-right text-brand-800">추천 배치</th>
+                    <th class="py-3 px-4 text-right text-emerald-700">절감 차액</th>
+                  </tr>
+                </thead>
+                <tbody id="sim-compare-tbody" class="divide-y divide-slate-100"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
+            <h3 class="text-base font-black text-slate-900">📋 구인공고 · 근로계약서 추천 적용 스펙</h3>
+            <div id="sim-spec-box" class="space-y-2.5 text-xs sm:text-sm"></div>
+          </div>
+        </div>
+
+        <div id="guide-sub-wiki" class="hidden space-y-4">
+          <div class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-3">
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input type="text" oninput="onGuideSearchInput(this.value)" placeholder="키워드 검색 (예: 주휴수당, 3.3%, 퇴직금, 휴게시간, 과태료...)" class="flex-1 px-4 py-2.5 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-2xl focus:border-brand-600 focus:outline-none" />
+              <div class="flex gap-1.5">
+                <button onclick="expandAllGuideItems(true)" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-700">전체 펼치기</button>
+                <button onclick="expandAllGuideItems(false)" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-700">전체 접기</button>
+              </div>
+            </div>
+            <div id="guide-cat-filters" class="flex flex-wrap gap-1.5"></div>
+          </div>
+          <div id="guide-wiki-list" class="space-y-3"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MOBILE BOTTOM NAV -->
+  <nav class="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-2 py-1.5 flex items-center justify-around shadow-lg">
+    <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn-mobile relative flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-brand-700 font-extrabold">
+      <i class="fa-solid fa-house text-base"></i>
+      <span id="nav-dash-label-m" class="text-[11px] mt-0.5">홈</span>
+      <span class="pending-badge-m hidden absolute top-0.5 right-4 px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">0</span>
+    </button>
+    <button onclick="switchTab('calendar')" data-tab="calendar" class="nav-btn-mobile relative flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-bold">
+      <i class="fa-solid fa-calendar-days text-base"></i>
+      <span id="nav-cal-label-m" class="text-[11px] mt-0.5">캘린더</span>
+    </button>
+    <button onclick="switchTab('employees')" data-tab="employees" class="nav-btn-mobile relative flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-bold">
+      <i class="fa-solid fa-id-card text-base"></i>
+      <span id="nav-emp-label-m" class="text-[11px] mt-0.5">직원·계약</span>
+    </button>
+    <button id="btn-mobile-more" onclick="openMobileMoreDrawer()" data-tab="more" class="nav-btn-mobile boss-only-nav relative flex-1 flex flex-col items-center justify-center py-1 rounded-xl text-slate-500 font-bold">
+      <i class="fa-solid fa-bars text-base"></i>
+      <span class="text-[11px] mt-0.5">전체메뉴</span>
+    </button>
+  </nav>
+
+  <!-- MOBILE MORE DRAWER -->
+  <div id="mobile-more-drawer" class="hidden md:hidden fixed inset-0 z-[75] bg-slate-900/70 backdrop-blur-sm flex flex-col justify-end">
+    <div class="bg-white rounded-t-3xl p-5 space-y-4 shadow-2xl border-t border-slate-200">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <div class="text-base font-black text-slate-900">사장님 전체 메뉴</div>
+          <div id="drawer-store-subtitle" class="text-xs font-bold text-slate-500">케어카페 성남점</div>
+        </div>
+        <button onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
+      </div>
+      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center gap-2">
+        <select id="mobile-dash-store-select" onchange="switchActiveStore(this.value)" class="flex-1 px-3 py-2 rounded-xl bg-white border border-slate-200 text-xs font-black text-slate-900"></select>
+        <button onclick="closeMobileMoreDrawer(); openStoreInfoModal(true)" class="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-black shrink-0">+매장생성</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2.5">
+        <button onclick="closeMobileMoreDrawer(); switchTab('payroll')" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center gap-1.5 text-center">
+          <i class="fa-solid fa-won-sign text-brand-600 text-lg"></i>
+          <span class="text-xs font-black text-slate-900">급여·주휴</span>
+        </button>
+        <button onclick="closeMobileMoreDrawer(); switchTab('tax')" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center gap-1.5 text-center">
+          <i class="fa-solid fa-file-invoice-dollar text-emerald-600 text-lg"></i>
+          <span class="text-xs font-black text-slate-900">세무·4대보험</span>
+        </button>
+        <button onclick="closeMobileMoreDrawer(); switchTab('guide')" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center gap-1.5 text-center">
+          <i class="fa-solid fa-book-open text-amber-600 text-lg"></i>
+          <span class="text-xs font-black text-slate-900">노무가이드</span>
+        </button>
+      </div>
+      <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between">
+        <span class="text-xs font-black text-slate-700">사업장 규모</span>
+        <div class="flex gap-1 p-1 rounded-xl bg-white border border-slate-200">
+          <button id="btn-size-under5-m" onclick="setWorkplaceSize('under5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 미만</button>
+          <button id="btn-size-over5-m" onclick="setWorkplaceSize('over5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 이상</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button onclick="closeMobileMoreDrawer(); openStoreInfoModal(false)" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">🏪 매장·GPS 설정</button>
+        <button onclick="closeMobileMoreDrawer(); openInviteShareModal()" class="py-2.5 rounded-xl bg-kakao-yellow text-kakao-brown text-xs font-black">💬 카톡 초대링크</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODALS -->
+  <div id="auth-gate-modal" class="hidden fixed inset-0 z-[85] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-lg bg-brand-100 text-brand-800 text-xs font-black">간편 로그인 · 온보딩 체험</span>
+          <h3 class="text-lg font-black text-slate-900 mt-1">사장님 · 알바생 시작하기</h3>
+        </div>
+        <button onclick="closeAuthGateModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <div class="p-4 rounded-2xl bg-indigo-50/80 border-2 border-brand-200 space-y-2.5">
+        <div class="text-xs font-black text-brand-800">👔 사업자 / 사장님</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="loginAsBoss()" class="py-2.5 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">기존 사장님 접속</button>
+          <button onclick="closeAuthGateModal(); openOnboardingPage()" class="py-2.5 px-3 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs font-black shadow-sm">💬 카톡 가입·매장생성</button>
+        </div>
+      </div>
+      <div class="p-4 rounded-2xl bg-amber-50/70 border-2 border-amber-300 space-y-2.5">
+        <div class="text-xs font-black text-amber-950">🙋‍♂️ 알바생 (사장님 초대링크 수신 후)</div>
+        <button onclick="openInviteSignupModal()" class="w-full py-3 px-4 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs sm:text-sm font-black shadow-sm flex items-center justify-center gap-2">
+          <i class="fa-solid fa-comment text-base"></i> 카카오톡으로 1초 간편 시작 (초대링크 가입)
+        </button>
+      </div>
+      <div class="space-y-2 pt-1">
+        <div class="text-xs font-extrabold text-slate-500">기존 등록 알바생 바로 로그인 (사장님 메뉴 완전 차단)</div>
+        <div id="auth-worker-list" class="space-y-2 max-h-52 overflow-y-auto pr-1"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="boss-signup-modal" class="hidden fixed inset-0 z-[88] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-brand-400 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-lg bg-brand-100 text-brand-800 text-xs font-black">STEP 1 → STEP 2 원스톱 개설</span>
+          <h3 class="text-lg font-black text-slate-900 mt-1">사장님 회원가입 & 첫 매장 생성</h3>
+        </div>
+        <button onclick="closeBossSignupWizard()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <form onsubmit="submitBossSignupAndCreateStore(event)" class="space-y-3">
+        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+          <div class="text-xs font-black text-slate-700">1. 사장님 계정 정보</div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">대표자 성명 *</label>
+              <input type="text" id="bs-owner" required placeholder="예: 정사장" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">휴대폰 번호 *</label>
+              <input type="text" id="bs-phone" required placeholder="010-1234-5678" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+          </div>
+        </div>
+        <div class="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-black text-indigo-950">2. 매장(사업장) 정보 등록</div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="fillDemoBizLicenseOcr('bs')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-indigo-800 text-[11px] font-black">⚡ 샘플 자동매핑</button>
+              <label class="px-3 py-1 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black cursor-pointer shadow-sm">
+                <i class="fa-solid fa-camera mr-1"></i> 사업자등록증 촬영·첨부
+                <input type="file" accept="image/*" capture="environment" onchange="handleBizLicenseUpload(event, 'bs')" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div id="bs-ocr-status" class="hidden p-2.5 rounded-xl bg-white border border-indigo-200 text-[11px] font-bold text-slate-700"></div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">상호명(매장명) *</label>
+              <input type="text" id="bs-store-name" required placeholder="예: 모닝브루 분당점" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">사업장 업종 *</label>
+              <select id="bs-biz-type" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+                <option value="food">일반음식점·카페·치킨 (보건증 필수)</option>
+                <option value="retail">편의점·마트·소매업</option>
+                <option value="academy">학원·스터디카페·교습소</option>
+                <option value="general">기타 일반 사업장</option>
+              </select>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">사업자등록번호</label>
+              <input type="text" id="bs-bizno" placeholder="000-00-00000" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">상시 근로자 수</label>
+              <select id="bs-size" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+                <option value="under5">5인 미만 사업장</option>
+                <option value="over5">5인 이상 사업장</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">매장 주소 *</label>
+            <input type="text" id="bs-address" required placeholder="예: 경기도 성남시 분당구 정자동 178-1" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeBossSignupWizard()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm shadow-md">가입 완료 및 매장 생성 →</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="invite-signup-modal" class="hidden fixed inset-0 z-[88] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-lg bg-kakao-yellow text-kakao-brown text-xs font-black">카카오톡 간편 인증 · 초대코드 확인</span>
+          <h3 class="text-lg font-black text-slate-900 mt-1">알바생 간편 로그인 및 매장 등록</h3>
+        </div>
+        <button onclick="closeInviteSignupModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <form onsubmit="submitInviteSignup(event)" class="space-y-3">
+        <div>
+          <label class="block text-xs font-extrabold text-slate-700 mb-1">초대 링크로 연결된 근무 매장</label>
+          <select id="inv-store-select" onchange="updateInviteStoreCard()" class="w-full px-3.5 py-2.5 text-sm font-black border-2 border-emerald-300 bg-emerald-50/60 rounded-xl text-emerald-950 focus:outline-none"></select>
+        </div>
+        <div id="inv-store-preview" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 space-y-0.5"></div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">카카오 인증 성명 *</label>
+            <input type="text" id="inv-name" required placeholder="예: 정하은" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 번호 *</label>
+            <input type="text" id="inv-phone" required placeholder="010-5555-6666" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2.5">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">급여 은행</label>
+            <input type="text" id="inv-bank" placeholder="예: 카카오뱅크" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">계좌번호</label>
+            <input type="text" id="inv-account" placeholder="계좌번호 입력" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeInviteSignupModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md">카카오 인증 완료 및 시작 →</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="invite-share-modal" class="hidden fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-lg font-black text-slate-900">💬 알바생 카카오톡 초대링크 전송</h3>
+        <button onclick="closeInviteShareModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <p class="text-xs font-bold text-slate-600">아래 안내문을 복사해 알바생 카카오톡에 붙여넣기 하세요. 링크 클릭 시 <strong>이 매장으로 자동 연결</strong>되어 다른 업체와 섞이지 않습니다.</p>
+      <textarea id="invite-share-text" rows="6" readonly class="w-full p-3.5 rounded-2xl bg-amber-50/70 border-2 border-amber-300 text-xs font-bold text-slate-800 leading-relaxed focus:outline-none"></textarea>
+      <div class="flex gap-2">
+        <button onclick="closeInviteShareModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">닫기</button>
+        <button onclick="copyFormattedInviteMessage()" class="flex-1 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md">📋 카톡 안내문 전체 복사</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="worker-mystore-modal" class="hidden fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-lg font-black text-slate-900">🏪 내 소속 근무지(매장) 정보</h3>
+        <button onclick="closeWorkerMyStoreModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <div id="worker-mystore-body" class="space-y-3 text-xs sm:text-sm font-bold text-slate-700"></div>
+      <button onclick="closeWorkerMyStoreModal()" class="w-full py-2.5 rounded-xl bg-slate-900 text-white font-extrabold text-sm">확인</button>
+    </div>
+  </div>
+
+  <div id="store-gps-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <h3 id="sg-modal-title" class="text-lg font-black text-slate-900">🏪 매장 정보 수정 및 GPS 설정</h3>
+          <p class="text-xs font-bold text-slate-500 mt-0.5">각 매장은 고유 초대코드와 독립 DB 공간으로 분리됩니다.</p>
+        </div>
+        <button onclick="closeStoreInfoModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <form onsubmit="saveStoreInfoForm(event)" class="space-y-3.5">
+        <input type="hidden" id="sg-is-new" value="false" />
+        <div class="p-3.5 rounded-2xl bg-brand-50/80 border-2 border-brand-200 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-black text-brand-950">📄 사업자등록증 촬영 · 첨부 자동매핑</div>
+              <div class="text-[11px] font-bold text-brand-700">상호명·대표자·사업자번호·주소·업종을 자동 인식해 채웁니다.</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="fillDemoBizLicenseOcr('sg')" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-brand-100 border border-brand-300 text-brand-800 text-[11px] font-black">⚡ 샘플 테스트</button>
+              <label class="px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer shadow-sm">
+                <i class="fa-solid fa-camera mr-1"></i> 촬영·첨부
+                <input type="file" accept="image/*" capture="environment" onchange="handleBizLicenseUpload(event, 'sg')" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div id="sg-ocr-status" class="hidden p-2.5 rounded-xl bg-white border border-brand-200 text-[11px] font-bold text-slate-700"></div>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">상호명(매장명) *</label>
+            <input type="text" id="sg-name" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">사업장 업종 (필수서류 자동안내) *</label>
+            <select id="sg-biz-type" onchange="onStoreBizTypeChange()" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+              <option value="food">일반음식점·카페·치킨 (보건증 필수)</option>
+              <option value="retail">편의점·마트·소매업</option>
+              <option value="academy">학원·스터디카페·교습소</option>
+              <option value="general">기타 일반 사업장</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">대표자 성명 *</label>
+            <input type="text" id="sg-owner" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">사업자등록번호</label>
+            <input type="text" id="sg-bizno" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
+          </div>
+          <div class="sm:col-span-2">
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">매장 연락처</label>
+            <input type="text" id="sg-phone" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div id="sg-req-docs-hint" class="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950"></div>
+        <div>
+          <label class="block text-xs font-extrabold text-slate-700 mb-1">매장 도로명 주소 *</label>
+          <input type="text" id="sg-address" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+        </div>
+        <div class="p-3.5 rounded-2xl bg-indigo-50 border-2 border-indigo-200 flex items-center justify-between">
+          <span class="text-xs font-black text-indigo-950">고유 매장 초대코드</span>
+          <span id="sg-invite-code-badge" class="px-2.5 py-0.5 rounded-lg bg-brand-600 text-white text-xs font-black tracking-wider">CARE-7291</span>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+          <div class="text-xs font-black text-emerald-950">📍 GPS 출퇴근 인증 반경 설정</div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">위도 (Latitude)</label>
+              <input type="number" step="any" id="sg-lat" required class="w-full px-3 py-1.5 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">경도 (Longitude)</label>
+              <input type="number" step="any" id="sg-lng" required class="w-full px-3 py-1.5 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onclick="useCurrentLocationForStore()" class="px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-100 text-emerald-800 border border-emerald-300 text-xs font-extrabold">
+              <i class="fa-solid fa-crosshairs mr-1"></i> 현재 위치를 매장으로 설정
+            </button>
+            <select id="sg-radius" class="px-3 py-1.5 text-xs font-extrabold border-2 border-slate-300 rounded-xl bg-white">
+              <option value="50">허용 반경 50m</option>
+              <option value="100">허용 반경 100m (권장)</option>
+              <option value="200">허용 반경 200m</option>
+              <option value="300">허용 반경 300m</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeStoreInfoModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="partial-approve-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 class="text-lg font-black text-slate-900">⚙️ 협의된 일부 근무시간 인정</h3>
+        <button onclick="closePartialApproveModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <div id="pa-summary-box" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-700 space-y-1"></div>
+      <div class="flex flex-wrap gap-2">
+        <button type="button" onclick="applyQuickPartial(30)" class="px-3 py-1.5 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-900 text-xs font-extrabold">+ 조기 30분만 인정</button>
+        <button type="button" onclick="applyQuickPartialFull()" class="px-3 py-1.5 rounded-xl bg-emerald-100 hover:bg-emerald-200 text-emerald-900 text-xs font-extrabold">전체 실제시간 적용</button>
+      </div>
+      <form onsubmit="savePartialApproval(event)" class="space-y-3">
+        <input type="hidden" id="pa-att-id" value="" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">인정 시작 시간</label>
+            <input type="time" id="pa-start" oninput="updatePartialPreview()" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">인정 종료 시간</label>
+            <input type="time" id="pa-end" oninput="updatePartialPreview()" class="w-full px-3 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div id="pa-preview" class="p-3 rounded-xl bg-brand-50 border border-brand-200 text-xs font-extrabold text-brand-900"></div>
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closePartialApproveModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm">인정 시간 확정</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="emp-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <h3 id="emp-modal-title" class="text-lg font-black text-slate-900">직원 정보 및 근로계약서 관리</h3>
+        <button onclick="closeEmployeeModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+      <form onsubmit="saveEmployeeForm(event)" class="space-y-4">
+        <input type="hidden" id="em-id" value="" />
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">성명 *</label>
+            <input type="text" id="em-name" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">담당 업무 / 직책 *</label>
+            <input type="text" id="em-role" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 번호</label>
+            <input type="text" id="em-phone" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">입사일</label>
+            <input type="date" id="em-hire" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-2.5">
+          <div class="text-xs font-black text-indigo-950">⏰ 기본 계약 근무시간 (미협의 조기출근·연장 자동 제한 및 주휴 기준)</div>
+          <div class="grid grid-cols-3 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">계약 시작시간</label>
+              <input type="time" id="em-sched-start" required class="w-full px-2.5 py-1.5 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">계약 종료시간</label>
+              <input type="time" id="em-sched-end" required class="w-full px-2.5 py-1.5 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">주 소정근로(h)</label>
+              <input type="number" step="0.5" min="1" max="52" id="em-weekly-hours" required placeholder="예: 18" class="w-full px-2.5 py-1.5 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+            </div>
+          </div>
+          <p class="text-[11px] font-semibold text-indigo-800">💡 주 소정근로시간이 15시간 미만이면 초단시간 근로자로 분류되어 주휴수당 게이지가 표시되지 않습니다.</p>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">시급 (원) *</label>
+            <input type="number" id="em-wage" required oninput="checkModalMinWage(this.value)" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
+            <p id="em-wage-warn" class="hidden text-[11px] font-black text-rose-600 mt-1">⚠️ 2026년 최저시급(10,320원) 미만입니다!</p>
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">세무 신고 유형</label>
+            <select id="em-tax" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+              <option value="4ins">4대보험 (상용직)</option>
+              <option value="3.3">3.3% 사업소득</option>
+              <option value="daily">일용근로소득</option>
+              <option value="none">미적용</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">급여 은행</label>
+            <input type="text" id="em-bank" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">계좌번호</label>
+            <input type="text" id="em-account" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">비상연락처</label>
+            <input type="text" id="em-emergency" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+          <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">보건증 만료일 · 메모</label>
+            <input type="text" id="em-memo" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+          </div>
+        </div>
+        <div class="p-4 rounded-2xl bg-brand-50/70 border-2 border-brand-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs sm:text-sm font-black text-brand-950">📄 근로계약서 · 업종별 필수서류 압축 보관함</div>
+              <div id="em-req-docs-guide" class="text-[11px] font-bold text-brand-700 mt-0.5">업종 필수 서류를 선택 후 촬영·첨부하면 자동 압축 저장됩니다.</div>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <select id="em-doc-category" class="px-2.5 py-2 rounded-xl border-2 border-brand-300 bg-white text-xs font-black text-slate-800">
+                <option value="contract">표준근로계약서</option>
+                <option value="health">보건증(건강진단결과서)</option>
+                <option value="id_bank">신분증·통장사본</option>
+                <option value="etc">기타 증빙서류</option>
+              </select>
+              <label class="px-3.5 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer shadow-sm shrink-0">
+                <i class="fa-solid fa-camera mr-1"></i> 압축 첨부
+                <input type="file" accept="image/*" multiple onchange="handleContractUpload(event)" class="hidden" />
+              </label>
+            </div>
+          </div>
+          <div id="em-contract-gallery" class="grid grid-cols-2 sm:grid-cols-4 gap-2.5"></div>
+        </div>
+        <div class="flex flex-wrap gap-2 pt-2">
+          <button type="button" id="btn-em-delete" onclick="deleteCurrentEmployee()" class="px-4 py-2.5 rounded-xl bg-rose-100 hover:bg-rose-200 text-rose-700 font-black text-sm">직원 삭제</button>
+          <button type="button" onclick="closeEmployeeModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm">저장하기</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="payslip-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border-2 border-slate-300">
+      <div id="payslip-print-area" class="p-6 space-y-4">
+        <div class="text-center border-b-2 border-slate-900 pb-3">
+          <h2 class="text-xl font-black text-slate-900">2026년 12월 임금명세서</h2>
+          <p id="payslip-store-name" class="text-xs font-bold text-slate-500 mt-0.5">사업장명: 케어카페 성남점</p>
+        </div>
+        <div id="modal-emp-info" class="grid grid-cols-2 gap-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold"></div>
+        <div class="space-y-1.5">
+          <div class="text-xs font-black text-slate-700">1. 지급 내역</div>
+          <div id="modal-pay-details" class="rounded-2xl border border-slate-200 divide-y divide-slate-200 text-xs sm:text-sm"></div>
+        </div>
+        <div class="space-y-1.5">
+          <div class="text-xs font-black text-slate-700">2. 공제 내역</div>
+          <div id="modal-deduct-details" class="rounded-2xl border border-slate-200 divide-y divide-slate-200 text-xs"></div>
+        </div>
+        <div class="p-4 rounded-2xl bg-brand-900 text-white flex items-center justify-between">
+          <span class="text-sm font-extrabold">차인지급액 (실수령액)</span>
+          <span id="modal-net-total" class="text-2xl font-black tabular-nums text-amber-300">0원</span>
+        </div>
+        <div id="modal-formula-box" class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-950 space-y-1"></div>
+      </div>
+      <div class="no-print px-6 py-4 bg-slate-100 border-t border-slate-200 flex gap-2">
+        <button onclick="closePayslipModal()" class="flex-1 py-2.5 rounded-xl bg-white border border-slate-300 font-extrabold text-sm">닫기</button>
+        <button onclick="window.print()" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm"><i class="fa-solid fa-print mr-1"></i>인쇄 / PDF 저장</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="image-viewer-modal" class="hidden fixed inset-0 z-[90] bg-slate-950/90 flex flex-col items-center justify-center p-4">
+    <div class="max-w-2xl w-full flex items-center justify-between text-white mb-3">
+      <span id="viewer-title" class="font-black text-sm">근로계약서</span>
+      <div class="flex gap-2">
+        <a id="viewer-download" href="#" download="근로계약서.jpg" class="px-3 py-1.5 rounded-xl bg-brand-600 text-xs font-extrabold">다운로드</a>
+        <button onclick="closeImageViewer()" class="px-3 py-1.5 rounded-xl bg-white/20 text-xs font-extrabold">닫기 ✕</button>
+      </div>
+    </div>
+    <img id="viewer-img" src="" alt="확대 이미지" class="max-h-[80vh] max-w-full rounded-2xl shadow-2xl border border-white/20" />
+  </div>
+
+  <div id="reset-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border-2 border-slate-200 space-y-4 text-center">
+      <div class="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center text-2xl mx-auto">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+      </div>
+      <div>
+        <h3 class="text-lg font-black text-slate-900">초기 샘플 데이터로 되돌릴까요?</h3>
+        <p class="text-xs sm:text-sm font-medium text-slate-600 mt-1">저장된 모든 매장, 직원, 근태 기록, 계약서 사진이 2026년 12월 초기 상태로 복원됩니다.</p>
+      </div>
+      <div class="flex gap-2 pt-2">
+        <button onclick="closeResetConfirm()" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-extrabold text-sm">취소</button>
+        <button onclick="executeResetData()" class="flex-1 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-sm">초기화 실행</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ES Module Entry Point -->
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
