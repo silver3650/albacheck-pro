@@ -277,7 +277,11 @@ export function openOnboardingPage() {
   document.getElementById('ob-step-2')?.classList.add('hidden');
   const ocrBox = document.getElementById('ob-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
-  document.getElementById('onboarding-page')?.classList.remove('hidden');
+  const page = document.getElementById('onboarding-page');
+  if (page) {
+    page.classList.remove('hidden');
+    page.scrollTop = 0;
+  }
 }
 
 export function closeOnboardingPage() {
@@ -599,14 +603,28 @@ export function shouldShowOnboardingOnBoot() {
 }
 
 export function logoutUser() {
-  localStorage.removeItem(ONBOARDED_KEY);
+  try {
+    localStorage.removeItem(ONBOARDED_KEY);
+  } catch (e) {
+    console.warn('localStorage remove error:', e);
+  }
   closeAuthGateModal();
   closeMobileMoreDrawer();
   closeBossSignupWizard();
   closeInviteSignupModal();
+  closeStoreInfoModal();
+  closeBossSubRequestModal();
+  closePlanGuideModal();
   document.getElementById('worker-blocked-screen')?.classList.add('hidden');
+  document.getElementById('admin-inspect-banner')?.classList.add('hidden');
+
+  if (window.location.search && window.history?.replaceState) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
   state.uiState.authRole = 'guest';
   openOnboardingPage();
+  window.scrollTo({ top: 0, behavior: 'instant' });
   showToast('🚪 로그아웃되었습니다. 다시 로그인하거나 가입해 주세요.', 'info');
 }
 

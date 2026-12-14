@@ -412,22 +412,33 @@ function applyAdminInspectFromUrl() {
   if (targetStore.employees?.length > 0) {
     state.uiState.selectedWorkerId = targetStore.employees[0].id;
   }
-  syncCurrentStoreRef();
-  closeOnboardingPage();
 
   const banner = document.getElementById('admin-inspect-banner');
-  const label = document.getElementById('admin-inspect-store-name');
-  if (label) label.textContent = targetStore.storeGps?.name || targetStore.id;
+  const bannerStoreName = document.getElementById('admin-inspect-store-name');
   if (banner) banner.classList.remove('hidden');
+  if (bannerStoreName) bannerStoreName.textContent = targetStore.storeGps?.name || targetStore.id;
 
   switchMode('boss');
   switchTab(inspectTab);
   return true;
 }
 
+function bindGlobalActionFallbacks() {
+  document.querySelectorAll('[data-action="logout"]').forEach(btn => {
+    if (btn.dataset.boundLogout === '1') return;
+    btn.dataset.boundLogout = '1';
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      logoutUser();
+    });
+  });
+}
+
 function initApp() {
   try {
     loadData();
+    bindGlobalActionFallbacks();
     const enteredInspect = applyAdminInspectFromUrl();
     if (!enteredInspect) {
       switchMode('boss');

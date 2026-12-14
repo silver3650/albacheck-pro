@@ -41,8 +41,8 @@
 </head>
 <body class="min-h-screen flex flex-col text-slate-900 bg-slate-100">
 
-  <!-- Toast Notification -->
-  <div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+  <!-- Toast Notification (모바일 상단 헤더 버튼을 가리지 않도록 top-16 배치) -->
+  <div id="toast-container" class="fixed top-16 sm:top-4 right-3 sm:right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-xs sm:max-w-sm"></div>
 
   <!-- ===================================================================== -->
   <!-- FULLSCREEN ONBOARDING / SIGNUP PAGE (사장님 카톡 가입 & 첫 매장 생성)  -->
@@ -192,11 +192,18 @@
   <!-- TOP SLIM HEADER                                                       -->
   <!-- ===================================================================== -->
   <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
+    <div class="max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2">
       <!-- 좌측: 로고 + 클라우드 상태 + 매장 정보 -->
-      <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-black text-base shadow-sm shrink-0">
+      <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 sm:flex-initial">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-black text-sm sm:text-base shadow-sm shrink-0">
           <i class="fa-solid fa-clock-rotate-left"></i>
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="font-black text-slate-900 text-xs sm:text-base tracking-tight whitespace-nowrap">알바체크 PRO</span>
+            <span id="cloud-sync-badge" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-black whitespace-nowrap">💾 로컬모드</span>
+          </div>
+          <div id="mobile-header-sub" class="text-[10px] sm:text-[11px] font-bold text-slate-500 truncate sm:hidden">케어카페 성남점</div>
         </div>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
@@ -221,7 +228,7 @@
       </div>
 
       <!-- 우측: 사업장 규모(PC) + 모드 전환(사장님 전용) + 계정전환 + 로그아웃 -->
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+      <div class="flex items-center gap-1 sm:gap-2 shrink-0">
         <div id="header-workplace-size" class="hidden lg:flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
           <button id="btn-size-under5" onclick="setWorkplaceSize('under5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 미만</button>
           <button id="btn-size-over5" onclick="setWorkplaceSize('over5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 이상</button>
@@ -229,24 +236,24 @@
 
         <!-- 사장님 계정 전용 모드 토글 -->
         <div id="boss-mode-switcher" class="flex items-center p-0.5 sm:p-1 rounded-xl bg-slate-100 border border-slate-200">
-          <button id="btn-mode-boss" onclick="switchMode('boss')" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold">👔 사장님</button>
-          <button id="btn-mode-worker" onclick="switchMode('worker')" class="px-2 sm:px-3 py-1 rounded-lg text-[11px] sm:text-xs font-extrabold">🙋‍♂️ 알바뷰</button>
+          <button id="btn-mode-boss" type="button" onclick="switchMode('boss')" class="px-1.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold whitespace-nowrap">👔<span class="hidden xs:inline"> </span>사장님</button>
+          <button id="btn-mode-worker" type="button" onclick="switchMode('worker')" class="px-1.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold whitespace-nowrap">🙋‍♂️<span class="hidden xs:inline"> </span>알바뷰</button>
         </div>
 
-        <!-- 계정전환 / 관리자 진입 버튼 -->
-        <button onclick="openAuthGateModal()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm">
+        <!-- 계정전환 버튼 -->
+        <button type="button" onclick="openAuthGateModal()" class="px-2 sm:px-3 py-1.5 min-h-[34px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm touch-manipulation">
           <span id="header-role-icon">👔</span>
           <span id="header-user-badge" class="hidden sm:inline">사장님 계정</span>
           <span class="text-slate-300">⇄</span>
         </button>
 
-        <!-- 로그아웃 버튼 -->
-        <button onclick="logoutUser()" title="로그아웃" class="px-2 sm:px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] sm:text-xs font-black flex items-center gap-1">
-          <i class="fa-solid fa-right-from-bracket"></i>
-          <span class="hidden md:inline">로그아웃</span>
+        <!-- 로그아웃 버튼 (모바일 터치 최적화) -->
+        <button id="btn-header-logout" type="button" data-action="logout" onclick="logoutUser()" title="로그아웃" aria-label="로그아웃" class="px-2.5 py-1.5 min-w-[36px] min-h-[34px] rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-300 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 cursor-pointer touch-manipulation">
+          <i class="fa-solid fa-right-from-bracket pointer-events-none"></i>
+          <span class="hidden md:inline pointer-events-none">로그아웃</span>
         </button>
 
-        <button id="btn-header-reset" onclick="openResetConfirm()" title="샘플 데이터 초기화" class="hidden sm:flex w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 items-center justify-center text-xs font-black">
+        <button id="btn-header-reset" type="button" onclick="openResetConfirm()" title="샘플 데이터 초기화" class="hidden sm:flex w-8 h-8 rounded-xl bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-700 items-center justify-center text-xs font-black">
           <i class="fa-solid fa-rotate-right"></i>
         </button>
       </div>
@@ -922,12 +929,14 @@
   <!-- MOBILE MORE DRAWER SHEET (사장님 전용)                                -->
   <!-- ===================================================================== -->
   <div id="mobile-more-drawer" class="hidden md:hidden fixed inset-0 z-[75] bg-slate-900/70 backdrop-blur-sm flex flex-col justify-end">
-    <div class="bg-white rounded-t-3xl p-5 space-y-4 shadow-2xl border-t border-slate-200">
+    <div class="bg-white rounded-t-3xl p-5 pb-8 max-h-[85vh] overflow-y-auto space-y-4 shadow-2xl border-t border-slate-200">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
           <div class="text-base font-black text-slate-900">사장님 전체 메뉴</div>
           <div id="drawer-store-subtitle" class="text-xs font-bold text-slate-500">케어카페 성남점</div>
         </div>
+        <button type="button" onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
+      </div>
         <button onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
       </div>
 
@@ -961,12 +970,12 @@
       </div>
 
       <div class="grid grid-cols-2 gap-2">
-        <button onclick="closeMobileMoreDrawer(); openStoreInfoModal(false)" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">🏪 매장·GPS 설정</button>
-        <button onclick="closeMobileMoreDrawer(); openInviteShareModal()" class="py-2.5 rounded-xl bg-kakao-yellow text-kakao-brown text-xs font-black">💬 카톡 초대링크</button>
+        <button type="button" onclick="closeMobileMoreDrawer(); openStoreInfoModal(false)" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">🏪 매장·GPS 설정</button>
+        <button type="button" onclick="closeMobileMoreDrawer(); openInviteShareModal()" class="py-2.5 rounded-xl bg-kakao-yellow text-kakao-brown text-xs font-black">💬 카톡 초대링크</button>
       </div>
 
-      <button onclick="logoutUser()" class="w-full py-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-black">
-        <i class="fa-solid fa-right-from-bracket mr-1"></i> 로그아웃
+      <button id="btn-drawer-logout" type="button" data-action="logout" onclick="logoutUser()" class="w-full py-3 rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs sm:text-sm font-black cursor-pointer touch-manipulation">
+        <i class="fa-solid fa-right-from-bracket mr-1 pointer-events-none"></i> 로그아웃
       </button>
     </div>
   </div>
@@ -1009,8 +1018,8 @@
 
       <!-- 4. 로그아웃 -->
       <div class="pt-3 border-t border-slate-100">
-        <button onclick="logoutUser()" class="w-full py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs sm:text-sm font-black">
-          <i class="fa-solid fa-right-from-bracket mr-1"></i> 현재 계정 로그아웃
+        <button id="btn-auth-logout" type="button" data-action="logout" onclick="logoutUser()" class="w-full py-3 rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border-2 border-rose-200 text-xs sm:text-sm font-black cursor-pointer touch-manipulation">
+          <i class="fa-solid fa-right-from-bracket mr-1 pointer-events-none"></i> 현재 계정 로그아웃
         </button>
       </div>
     </div>
