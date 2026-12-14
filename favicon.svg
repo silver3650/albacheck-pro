@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6366f1" />
+      <stop offset="100%" stop-color="#4338ca" />
+    </linearGradient>
+  </defs>
+
+  <!-- 로고 배경 라운드 사각형 (brand-600 계열) -->
+  <rect x="0" y="0" width="64" height="64" rx="16" fill="url(#brandGrad)" />
+
+  <!-- 시계 역회전 원형 화살표 (fa-clock-rotate-left) -->
+  <path
+    d="M 20.5 21.2 A 16.5 16.5 0 1 1 16.5 32.5"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="4.6"
+    stroke-linecap="round"
+  />
+  <path
+    d="M 15.2 16.2 L 15.2 25.6 L 24.6 25.6 Z"
+    fill="#ffffff"
+    stroke="#ffffff"
+    stroke-width="1.4"
+    stroke-linejoin="round"
+  />
+
+  <!-- 시계 바늘 -->
+  <path
+    d="M 33 23.5 V 32.5 L 39.5 36.5"
+    fill="none"
+    stroke="#ffffff"
+    stroke-width="4.4"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  />
+</svg>
