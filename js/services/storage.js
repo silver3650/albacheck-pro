@@ -178,10 +178,12 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
     (shiftRows || [])
       .filter(sh => sh.store_id === st.id)
       .forEach(sh => {
+        const rawTime = String(sh.start_time_str || '');
         activeShifts[Number(sh.emp_id)] = {
           date: sh.date,
           startTimestamp: Number(sh.start_timestamp),
-          startTimeStr: sh.start_time_str
+          startTimeStr: rawTime.slice(0, 5),
+          startTimeSecStr: rawTime
         };
       });
 
@@ -287,7 +289,7 @@ async function pushRootDataToSupabase(rootData) {
         store_id: st.id,
         date: sh.date,
         start_timestamp: Number(sh.startTimestamp),
-        start_time_str: sh.startTimeStr,
+        start_time_str: sh.startTimeSecStr || sh.startTimeStr,
         updated_at: nowIso
       });
     });

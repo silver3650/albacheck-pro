@@ -1,4 +1,5 @@
 import { EMP_COLORS, LEGAL_MIN_WAGE_2026, TODAY_STR, BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
+import { getSupabaseClient, isSupabaseConfigured } from '../config/supabaseConfig.js';
 import { StorageService } from '../services/storage.js';
 import { state, syncCurrentStoreRef, saveData, showToast } from '../state/store.js';
 import {
@@ -17,7 +18,7 @@ import { makeAtt } from '../utils/laborEngine.js';
 import { getStoreSubscription } from './admin.js';
 
 // =========================================================================
-// 세션 키 · 내부 상태 변수
+// 세션 키 · 카카오 OAuth 상태 변수
 // =========================================================================
 
 let tempBizLicenseDataUrl = null;
@@ -27,15 +28,473 @@ const ONBOARDED_KEY = 'albacheck_pro_onboarded_v1';
 const WORKER_DEVICE_INVITE_KEY = 'albacheck_pro_worker_invite_code_v1';
 const WORKER_SESSION_KEY = 'albacheck_pro_worker_session_v1';
 const BOSS_SESSION_KEY = 'albacheck_pro_boss_session_v1';
+const KAKAO_OAUTH_INTENT_KEY = 'albacheck_pro_kakao_oauth_intent_v1';
+const KAKAO_PROFILE_MAP_KEY = 'albacheck_pro_kakao_profile_map_v1';
 
 // 현재 카카오 로그인 진행 중인 임시 인증 상태
-let pendingBossAuth = null;   // { ownerName, phone }
-let pendingWorkerAuth = null; // { name, phone }
+let pendingBossAuth = null;   // { ownerName, phone, authUserId, kakaoNickname, kakaoEmail }
+let pendingWorkerAuth = null; // { name, phone, authUserId, kakaoNickname, kakaoEmail }
 let pendingInviteTargetStoreId = null;
+let authStateListenerRegistered = false;
 
 function normalizePhoneDigits(phone) {
   return String(phone || '').replace(/\D/g, '');
 }
+
+// =========================================================================
+// 실제 카카오 OAuth (Supabase Auth) 헬퍼 함수
+// =========================================================================
+
+/**
+ * Supabase Auth의 카카오 user 객체에서 닉네임·이메일·전화번호 정규화 추출
+ */
+function extractKakaoUserInfo(user) {
+  if (!user) return null;
+  const meta = user.user_metadata || {};
+  const nickname = String(
+    meta.name || meta.full_name || meta.nickname || meta.preferred_username || meta.user_name || ''
+  ).trim();
+  const email = String(user.email || meta.email || '').trim();
+
+  // 카카오 비즈앱에서 전화번호 동의항목이 켜져 있는 경우 (+82 10-xxxx-xxxx -> 010-xxxx-xxxx)
+  let rawPhone = String(meta.phone_number || user.phone || '').trim();
+  if (rawPhone.startsWith('+82')) {
+    rawPhone = '0' + rawPhone.replace(/^\+82[\s-]*/, '');
+  }
+  const formattedPhone = formatKoreanPhone(rawPhone);
+  const phone = normalizePhoneDigits(formattedPhone).length >= 8 ? formattedPhone : '';
+
+  return {
+    id: user.id,
+    nickname,
+    email,
+    phone,
+    avatarUrl: meta.avatar_url || meta.picture || ''
+  };
+}
+
+/**
+ * 현재 인증된 실제 카카오 OAuth 사용자 반환
+ */
+export function getCurrentKakaoUser() {
+  return state.uiState.kakaoAuthUser || null;
+}
+
+/**
+ * 카카오 user.id별 최초 1회 연결된 프로필(성명·연락처) 로컬 캐시 조회/저장
+ */
+function loadSavedKakaoProfile(authUserId, role) {
+  if (!authUserId) return null;
+  try {
+    const raw = localStorage.getItem(KAKAO_PROFILE_MAP_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    return map[`${role}_${authUserId}`] || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveKakaoProfile(authUserId, role, profile) {
+  if (!authUserId) return;
+  try {
+    const raw = localStorage.getItem(KAKAO_PROFILE_MAP_KEY);
+    const map = raw ? JSON.parse(raw) : {};
+    map[`${role}_${authUserId}`] = { ...profile, updatedAt: new Date().toISOString() };
+    localStorage.setItem(KAKAO_PROFILE_MAP_KEY, JSON.stringify(map));
+  } catch (e) { /* ignore */ }
+}
+
+/**
+ * 카카오 OAuth 리다이렉트 전 로그인 역할(boss/worker)과 초대코드 저장
+ */
+function savePendingKakaoIntent(role, inviteCode = null) {
+  const payload = {
+    role: role === 'worker' ? 'worker' : 'boss',
+    inviteCode: inviteCode || getInviteCodeFromUrl() || null,
+    ts: Date.now()
+  };
+  try {
+    sessionStorage.setItem(KAKAO_OAUTH_INTENT_KEY, JSON.stringify(payload));
+    localStorage.setItem(KAKAO_OAUTH_INTENT_KEY, JSON.stringify(payload));
+  } catch (e) { /* ignore */ }
+}
+
+export function getPendingKakaoIntent() {
+  try {
+    const raw = sessionStorage.getItem(KAKAO_OAUTH_INTENT_KEY) || localStorage.getItem(KAKAO_OAUTH_INTENT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    // 15분 이상 지난 오래된 의도는 무시
+    if (!parsed || (Date.now() - (parsed.ts || 0)) > 15 * 60 * 1000) {
+      clearPendingKakaoIntent();
+      return null;
+    }
+    return parsed;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function clearPendingKakaoIntent() {
+  try {
+    sessionStorage.removeItem(KAKAO_OAUTH_INTENT_KEY);
+    localStorage.removeItem(KAKAO_OAUTH_INTENT_KEY);
+  } catch (e) { /* ignore */ }
+}
+
+/**
+ * 실제 카카오 OAuth 로그인 시작 (Supabase signInWithOAuth)
+ * @param {'boss'|'worker'} role
+ * @param {object} options
+ */
+export async function startKakaoOAuthLogin(role = 'boss', options = {}) {
+  const supabase = getSupabaseClient();
+  if (!isSupabaseConfigured() || !supabase) {
+    showToast('⚠️ Supabase 연결이 미설정되어 로컬 입력 모드로 진행합니다.', 'warning');
+    return false;
+  }
+
+  const inviteCode = options.inviteCode || getInviteCodeFromUrl() || null;
+  savePendingKakaoIntent(role, inviteCode);
+
+  const baseUrl = `${window.location.origin}${window.location.pathname}`;
+  const redirectTo = inviteCode ? `${baseUrl}?store=${encodeURIComponent(inviteCode)}` : baseUrl;
+
+  showToast('💬 카카오톡 로그인 화면으로 이동합니다...', 'info');
+
+  try {
+    const oauthOptions = { redirectTo };
+    if (options.forcePrompt) {
+      oauthOptions.queryParams = { prompt: 'login' };
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'kakao',
+      options: oauthOptions
+    });
+    if (error) throw error;
+    return true;
+  } catch (err) {
+    clearPendingKakaoIntent();
+    console.error('Kakao OAuth signIn error:', err);
+    showToast(`❌ 카카오 로그인 시작 실패: ${err?.message || 'Supabase Kakao Provider 설정을 확인해 주세요.'}`, 'error');
+    return false;
+  }
+}
+
+/**
+ * 다른 카카오 계정으로 재인증 (현재 세션 로그아웃 후 카카오 로그인 재호출)
+ */
+export async function switchKakaoAccount(role = 'boss') {
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase.auth.signOut();
+    } catch (e) { /* ignore */ }
+  }
+  state.uiState.kakaoAuthUser = null;
+  pendingBossAuth = null;
+  pendingWorkerAuth = null;
+  await startKakaoOAuthLogin(role, { forcePrompt: true });
+}
+
+/**
+ * 페이지 로드 시 URL의 OAuth 콜백(code / access_token / error) 및 기존 Supabase 세션 확인
+ */
+export async function resolveKakaoAuthSession() {
+  const params = new URLSearchParams(window.location.search);
+  const hashParams = new URLSearchParams((window.location.hash || '').replace(/^#/, ''));
+  const oauthError = params.get('error') || hashParams.get('error');
+  const oauthErrorDesc = params.get('error_description') || hashParams.get('error_description');
+  const hasOAuthCodeOrToken = Boolean(
+    params.get('code') || hashParams.get('access_token') || hashParams.get('refresh_token')
+  );
+
+  // URL에 에러가 돌아온 경우 안내 후 주소창 정리
+  if (oauthError) {
+    clearPendingKakaoIntent();
+    cleanOAuthParamsFromUrl();
+    showToast(`⚠️ 카카오 로그인이 완료되지 않았습니다: ${oauthErrorDesc || oauthError}`, 'warning');
+    return { user: null, isOAuthCallback: false, hasPendingIntent: false };
+  }
+
+  const supabase = getSupabaseClient();
+  if (!isSupabaseConfigured() || !supabase) {
+    state.uiState.kakaoAuthUser = null;
+    return { user: null, isOAuthCallback: false, hasPendingIntent: false };
+  }
+
+  try {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      console.warn('Supabase getSession error:', error);
+    }
+    const sessionUser = data?.session?.user || null;
+    const kakaoInfo = extractKakaoUserInfo(sessionUser);
+    state.uiState.kakaoAuthUser = kakaoInfo;
+
+    if (hasOAuthCodeOrToken) {
+      cleanOAuthParamsFromUrl();
+    }
+
+    const pendingIntent = getPendingKakaoIntent();
+    return {
+      user: kakaoInfo,
+      isOAuthCallback: hasOAuthCodeOrToken,
+      hasPendingIntent: Boolean(pendingIntent && kakaoInfo)
+    };
+  } catch (err) {
+    console.error('resolveKakaoAuthSession error:', err);
+    return { user: null, isOAuthCallback: false, hasPendingIntent: false };
+  }
+}
+
+/**
+ * Supabase Auth 상태 변경 리스너 등록 (OAuth 비동기 토큰 교환 대응)
+ */
+export function subscribeKakaoAuthChanges(onSignedIn) {
+  if (authStateListenerRegistered) return;
+  const supabase = getSupabaseClient();
+  if (!isSupabaseConfigured() || !supabase) return;
+
+  authStateListenerRegistered = true;
+  supabase.auth.onAuthStateChange((event, session) => {
+    const kakaoInfo = extractKakaoUserInfo(session?.user || null);
+    state.uiState.kakaoAuthUser = kakaoInfo;
+
+    if (event === 'SIGNED_IN' && kakaoInfo && getPendingKakaoIntent()) {
+      cleanOAuthParamsFromUrl();
+      if (typeof onSignedIn === 'function') {
+        onSignedIn(kakaoInfo);
+      }
+    } else if (event === 'SIGNED_OUT') {
+      state.uiState.kakaoAuthUser = null;
+    }
+  });
+}
+
+/**
+ * 주소창에서 OAuth 콜백 파라미터(code, #access_token 등)만 깔끔하게 제거 (초대코드 ?store= 유지)
+ */
+function cleanOAuthParamsFromUrl() {
+  try {
+    if (!window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    ['code', 'error', 'error_code', 'error_description'].forEach(k => url.searchParams.delete(k));
+    const cleanSearch = url.searchParams.toString();
+    const cleanUrl = `${url.pathname}${cleanSearch ? `?${cleanSearch}` : ''}`;
+    window.history.replaceState({}, document.title, cleanUrl);
+  } catch (e) { /* ignore */ }
+}
+
+/**
+ * 카카오 OAuth 복귀 직후 역할별(사장님/알바생) 후속 화면 자동 라우팅
+ */
+export function handlePostKakaoOAuthReturn(switchMode) {
+  const kakaoUser = getCurrentKakaoUser();
+  const intent = getPendingKakaoIntent();
+  if (!kakaoUser || !intent) return false;
+
+  clearPendingKakaoIntent();
+
+  if (intent.role === 'boss') {
+    const boundStores = getBossOwnedStores(null, null, kakaoUser.id);
+    const savedProf = loadSavedKakaoProfile(kakaoUser.id, 'boss');
+    const resolvedName = savedProf?.ownerName || boundStores[0]?.storeGps?.ownerName || kakaoUser.nickname || '';
+    const resolvedPhone = savedProf?.phone || boundStores[0]?.storeGps?.ownerPhone || boundStores[0]?.storeGps?.phone || kakaoUser.phone || '';
+
+    openOnboardingPage();
+    document.getElementById('ob-step-1')?.classList.add('hidden');
+    document.getElementById('ob-boss-login-panel')?.classList.remove('hidden');
+
+    // 이미 카카오 ID와 연결된 매장이나 저장된 프로필이 있으면 곧바로 매장 선택 화면 표시
+    if (boundStores.length > 0 || (resolvedName && normalizePhoneDigits(resolvedPhone).length >= 8)) {
+      pendingBossAuth = {
+        ownerName: resolvedName || '사장님',
+        phone: resolvedPhone,
+        authUserId: kakaoUser.id,
+        kakaoNickname: kakaoUser.nickname,
+        kakaoEmail: kakaoUser.email
+      };
+      renderBossOwnedStoresStep();
+      const totalOwned = getBossOwnedStores(pendingBossAuth.ownerName, pendingBossAuth.phone, kakaoUser.id).length;
+      showToast(
+        totalOwned > 0
+          ? `✅ 카카오 인증 완료! 운영 중인 매장 ${totalOwned}곳을 불러왔습니다.`
+          : `✅ 카카오 인증 완료! 아래에서 첫 운영 매장을 생성해 보세요.`,
+        'success'
+      );
+    } else {
+      // 최초 1회 대표자 성명·연락처 연결 화면 표시
+      renderBossKakaoOAuthBox();
+      document.getElementById('ob-boss-auth-step')?.classList.remove('hidden');
+      document.getElementById('ob-boss-stores-step')?.classList.add('hidden');
+      const nameInput = document.getElementById('ob-boss-login-name');
+      const phoneInput = document.getElementById('ob-boss-login-phone');
+      if (nameInput && !nameInput.value) nameInput.value = kakaoUser.nickname || '';
+      if (phoneInput && !phoneInput.value) phoneInput.value = kakaoUser.phone || '';
+      showToast(`✅ 카카오 본인 인증 완료! 최초 1회 대표자 성명과 연락처를 연결해 주세요.`, 'success');
+    }
+    return true;
+  }
+
+  // 알바생 카카오 OAuth 복귀 처리
+  const inviteCode = intent.inviteCode || getInviteCodeFromUrl();
+  const boundWorkers = getWorkerEmployedStores(null, null, kakaoUser.id);
+  const savedWorkerProf = loadSavedKakaoProfile(kakaoUser.id, 'worker');
+  const resolvedName = savedWorkerProf?.name || boundWorkers[0]?.emp?.name || kakaoUser.nickname || '';
+  const resolvedPhone = savedWorkerProf?.phone || boundWorkers[0]?.emp?.phone || kakaoUser.phone || '';
+
+  openInviteSignupModal(inviteCode, { skipAutoOAuth: true });
+
+  if (boundWorkers.length > 0 || (resolvedName && normalizePhoneDigits(resolvedPhone).length >= 8)) {
+    pendingWorkerAuth = {
+      name: resolvedName || '알바생',
+      phone: resolvedPhone,
+      authUserId: kakaoUser.id,
+      kakaoNickname: kakaoUser.nickname,
+      kakaoEmail: kakaoUser.email
+    };
+    renderWorkerEmployedStoresStep();
+    const cnt = getWorkerEmployedStores(pendingWorkerAuth.name, pendingWorkerAuth.phone, kakaoUser.id).length;
+    showToast(
+      cnt > 0
+        ? `✅ 카카오 인증 완료! 근무 중인 매장 ${cnt}곳을 불러왔습니다.`
+        : `✅ 카카오 인증 완료! 초대받은 매장에 합류해 주세요.`,
+      'success'
+    );
+  } else {
+    renderWorkerKakaoOAuthBox();
+    const nameEl = document.getElementById('inv-auth-name');
+    const phoneEl = document.getElementById('inv-auth-phone');
+    if (nameEl && !nameEl.value) nameEl.value = kakaoUser.nickname || '';
+    if (phoneEl && !phoneEl.value) phoneEl.value = kakaoUser.phone || '';
+    showToast(`✅ 카카오 본인 인증 완료! 최초 1회 성명과 휴대폰 번호를 연결해 주세요.`, 'success');
+  }
+  return true;
+}
+
+/**
+ * 사장님 로그인 모달 내 카카오 OAuth 인증 상태 UI 동적 렌더링
+ */
+function renderBossKakaoOAuthBox() {
+  const stepEl = document.getElementById('ob-boss-auth-step');
+  if (!stepEl) return;
+
+  const formEl = stepEl.querySelector('form');
+  const descEl = stepEl.querySelector('p');
+  const kakaoUser = getCurrentKakaoUser();
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+
+  let box = document.getElementById('ob-kakao-oauth-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'ob-kakao-oauth-box';
+    stepEl.prepend(box);
+  }
+
+  if (!cloudEnabled) {
+    box.className = 'p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600';
+    box.innerHTML = `ℹ️ 로컬 테스트 모드입니다. (Supabase 연결 시 실제 카카오 OAuth 인증이 실행됩니다)`;
+    if (formEl) formEl.classList.remove('hidden');
+    if (descEl) descEl.classList.remove('hidden');
+    return;
+  }
+
+  if (!kakaoUser) {
+    // 실제 카카오 인증 전: 수동 입력 폼을 숨기고 실제 카카오 OAuth 버튼만 노출
+    box.className = 'space-y-3';
+    box.innerHTML = `
+      <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 leading-relaxed">
+        🔒 <strong>실제 카카오톡 본인 인증</strong>을 통해 안전하게 내 운영 매장을 불러옵니다.
+      </div>
+      <button type="button" onclick="startKakaoOAuthLogin('boss')" class="w-full py-3.5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md flex items-center justify-center gap-2">
+        <i class="fa-solid fa-comment text-base"></i> 카카오톡으로 사장님 본인 인증하기 →
+      </button>
+    `;
+    if (formEl) formEl.classList.add('hidden');
+    if (descEl) descEl.classList.add('hidden');
+  } else {
+    // 실제 카카오 인증 완료 후: 인증 배지 표시 + 최초 1회 대표자 성명/연락처 연결 폼 표시
+    const displayLabel = kakaoUser.nickname || kakaoUser.email || '카카오 회원';
+    box.className = 'p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 space-y-1.5';
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-black text-emerald-900 truncate">✅ 카카오 인증됨: ${displayLabel}</span>
+        <button type="button" onclick="switchKakaoAccount('boss')" class="text-[11px] font-black text-brand-700 underline shrink-0">다른 카카오 계정</button>
+      </div>
+      <div class="text-[11px] font-semibold text-emerald-800">
+        최초 1회 대표자 성명과 연락처를 입력하면 내 카카오 계정에 운영 매장이 영구 연결됩니다.
+      </div>
+    `;
+    if (formEl) formEl.classList.remove('hidden');
+    if (descEl) descEl.classList.add('hidden');
+  }
+}
+
+/**
+ * 알바생 로그인/초대 모달 내 카카오 OAuth 인증 상태 UI 동적 렌더링
+ */
+function renderWorkerKakaoOAuthBox() {
+  const stepEl = document.getElementById('inv-step-kakao-auth');
+  if (!stepEl) return;
+
+  const formEl = stepEl.querySelector('form');
+  const descEl = stepEl.querySelector('p');
+  const kakaoUser = getCurrentKakaoUser();
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+
+  let box = document.getElementById('inv-kakao-oauth-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'inv-kakao-oauth-box';
+    stepEl.prepend(box);
+  }
+
+  if (!cloudEnabled) {
+    box.className = 'p-2.5 rounded-xl bg-slate-100 border border-slate-200 text-[11px] font-bold text-slate-600';
+    box.innerHTML = `ℹ️ 로컬 테스트 모드입니다. (Supabase 연결 시 실제 카카오 OAuth 인증이 실행됩니다)`;
+    if (formEl) formEl.classList.remove('hidden');
+    if (descEl) descEl.classList.remove('hidden');
+    return;
+  }
+
+  if (!kakaoUser) {
+    // 실제 카카오 인증 전: 1클릭 실제 카카오 OAuth 버튼 노출
+    box.className = 'space-y-3';
+    box.innerHTML = `
+      <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 leading-relaxed">
+        🔒 <strong>카카오톡 본인 인증</strong> 후 내가 근무 중인 매장 확인 및 초대 매장 합류를 진행합니다.
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeInviteSignupModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
+        <button type="button" onclick="startKakaoOAuthLogin('worker')" class="flex-[2] py-3 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md flex items-center justify-center gap-1.5">
+          <i class="fa-solid fa-comment"></i> 카카오톡 본인 인증하기 →
+        </button>
+      </div>
+    `;
+    if (formEl) formEl.classList.add('hidden');
+    if (descEl) descEl.classList.add('hidden');
+  } else {
+    // 실제 카카오 인증 완료 후: 인증 배지 표시 + 최초 1회 성명/휴대폰 연결 폼 표시
+    const displayLabel = kakaoUser.nickname || kakaoUser.email || '카카오 회원';
+    box.className = 'p-3 rounded-2xl bg-emerald-50 border-2 border-emerald-300 space-y-1.5';
+    box.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-xs font-black text-emerald-900 truncate">✅ 카카오 인증됨: ${displayLabel}</span>
+        <button type="button" onclick="switchKakaoAccount('worker')" class="text-[11px] font-black text-brand-700 underline shrink-0">다른 카카오 계정</button>
+      </div>
+      <div class="text-[11px] font-semibold text-emerald-800">
+        최초 1회 본인 성명과 휴대폰 번호를 연결하면 다음부터 원클릭으로 근무 매장에 접속됩니다.
+      </div>
+    `;
+    if (formEl) formEl.classList.remove('hidden');
+    if (descEl) descEl.classList.add('hidden');
+  }
+}
+
+// =========================================================================
+// 로컬 세션 조회 · 본인 매장/근무지 필터링 (authUserId 보안 검증 포함)
+// =========================================================================
 
 export function getSavedWorkerSession() {
   try {
@@ -53,7 +512,7 @@ export function getSavedBossSession() {
     const raw = localStorage.getItem(BOSS_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return (parsed && (parsed.ownerName || parsed.phone || parsed.isDemo)) ? parsed : null;
+    return (parsed && (parsed.ownerName || parsed.phone || parsed.authUserId || parsed.isDemo)) ? parsed : null;
   } catch (e) {
     return null;
   }
@@ -68,13 +527,12 @@ export function hasWorkerDeviceLock() {
 }
 
 /**
- * 사장님 본인(성명·연락처)이 실제 운영하는 매장만 엄격히 필터링
- * (운영하지 않는 타 사장님 매장은 절대 반환하지 않음)
+ * 사장님 본인(카카오 authUserId · 성명 · 연락처)이 실제 운영하는 매장만 엄격히 필터링
  */
-export function getBossOwnedStores(ownerName = null, phone = null) {
+export function getBossOwnedStores(ownerName = null, phone = null, authUserId = null) {
   const stores = state.rootData?.stores || [];
-  const profile = (ownerName || phone)
-    ? { ownerName: ownerName || '', phone: phone || '' }
+  const profile = (ownerName || phone || authUserId)
+    ? { ownerName: ownerName || '', phone: phone || '', authUserId: authUserId || null }
     : state.uiState.bossProfile;
 
   if (!profile) return [];
@@ -86,22 +544,32 @@ export function getBossOwnedStores(ownerName = null, phone = null) {
     return demoStores.length > 0 ? demoStores : stores.slice(0, 1);
   }
 
+  const effectiveAuthId = profile.authUserId || state.uiState.kakaoAuthUser?.id || null;
   const inputName = (profile.ownerName || '').trim();
   const inputDigits = normalizePhoneDigits(profile.phone);
 
   return stores.filter(st => {
     const g = st.storeGps || {};
+    const stOwnerAuthId = g.ownerAuthId || null;
+
+    // 1. 카카오 고유 authUserId가 매장에 바인딩되어 있는 경우 (최우선 보안 검증)
+    if (stOwnerAuthId) {
+      if (effectiveAuthId && stOwnerAuthId === effectiveAuthId) return true;
+      // 다른 카카오 계정에 이미 소유권이 묶인 매장은 타인이 번호를 입력해도 절대 접근 불가
+      if (effectiveAuthId && stOwnerAuthId !== effectiveAuthId) return false;
+      if (!effectiveAuthId) return false;
+    }
+
+    // 2. 아직 카카오 authUserId가 연결되지 않은 기존 매장은 연락처/대표자명 일치 시 허용
     const stOwnerName = (g.ownerName || '').trim();
     const stPhoneDigits = normalizePhoneDigits(g.phone);
     const stOwnerPhoneDigits = normalizePhoneDigits(g.ownerPhone);
 
-    // 1. 휴대폰/대표자 연락처가 정확히 일치하는 경우
     if (inputDigits.length >= 8) {
       if (stOwnerPhoneDigits && stOwnerPhoneDigits === inputDigits) return true;
       if (stPhoneDigits && stPhoneDigits === inputDigits) return true;
     }
 
-    // 2. 대표자 성명이 일치하고, 매장에 다른 010 번호가 바인딩되어 있지 않은 경우(예: 031 유선 매장번호)
     if (inputName && stOwnerName && stOwnerName === inputName) {
       if (stOwnerPhoneDigits && inputDigits.length >= 8 && stOwnerPhoneDigits !== inputDigits) return false;
       if (stPhoneDigits.startsWith('010') && inputDigits.length >= 8 && stPhoneDigits !== inputDigits) return false;
@@ -113,39 +581,51 @@ export function getBossOwnedStores(ownerName = null, phone = null) {
 }
 
 /**
- * 알바생 본인(성명·휴대폰)이 실제로 근무 등록된 매장 목록만 필터링
- * (근무하지 않는 매장은 절대 반환하지 않음)
+ * 알바생 본인(카카오 authUserId · 성명 · 휴대폰)이 실제로 근무 등록된 매장 목록만 필터링
  */
-export function getWorkerEmployedStores(name = null, phone = null) {
+export function getWorkerEmployedStores(name = null, phone = null, authUserId = null) {
   const stores = state.rootData?.stores || [];
-  const profile = (name || phone)
-    ? { name: name || '', phone: phone || '' }
+  const profile = (name || phone || authUserId)
+    ? { name: name || '', phone: phone || '', authUserId: authUserId || null }
     : state.uiState.workerProfile;
 
   if (!profile) return [];
+  const effectiveAuthId = profile.authUserId || state.uiState.kakaoAuthUser?.id || null;
   const inputName = (profile.name || '').trim();
   const inputDigits = normalizePhoneDigits(profile.phone);
   const results = [];
 
   stores.forEach(st => {
-    const matchedEmp = (st.employees || []).find(emp => {
-      const empName = (emp.name || '').trim();
-      const empDigits = normalizePhoneDigits(emp.phone);
+    const authMap = st.storeGps?.workerAuthMap || {};
+    let matchedEmp = null;
 
-      // 휴대폰 번호 일치 (가장 정확한 식별)
-      if (inputDigits.length >= 8 && empDigits.length >= 8) {
-        if (empDigits === inputDigits) {
-          return !inputName || empName === inputName;
+    // 1. 카카오 authUserId로 이미 연결된 직원 우선 탐색
+    if (effectiveAuthId) {
+      matchedEmp = (st.employees || []).find(emp => authMap[String(emp.id)] === effectiveAuthId) || null;
+    }
+
+    // 2. 미연결 직원 중 성명·휴대폰 일치 항목 탐색 (타인 카카오 계정에 묶인 직원은 제외)
+    if (!matchedEmp && (inputName || inputDigits.length >= 8)) {
+      matchedEmp = (st.employees || []).find(emp => {
+        const boundAuthId = authMap[String(emp.id)] || null;
+        if (boundAuthId && effectiveAuthId && boundAuthId !== effectiveAuthId) return false;
+
+        const empName = (emp.name || '').trim();
+        const empDigits = normalizePhoneDigits(emp.phone);
+
+        if (inputDigits.length >= 8 && empDigits.length >= 8) {
+          if (empDigits === inputDigits) {
+            return !inputName || empName === inputName;
+          }
+          return false;
+        }
+
+        if (inputName && empName === inputName && empDigits.length < 8) {
+          return true;
         }
         return false;
-      }
-
-      // 직원 데이터에 휴대폰 번호가 비어있는 경우 성명으로 매칭
-      if (inputName && empName === inputName && empDigits.length < 8) {
-        return true;
-      }
-      return false;
-    });
+      }) || null;
+    }
 
     if (matchedEmp) {
       results.push({ store: st, emp: matchedEmp });
@@ -159,10 +639,6 @@ export function getWorkerEmployedStores(name = null, phone = null) {
 // 사업자등록증 OCR 인식 · 자동매핑 헬퍼
 // =========================================================================
 
-/**
- * OCR 추출 값 앞쪽의 불필요한 괄호 라벨·구분 기호 정제
- * 예: "(단체명) : 주식회사 케어플러스" -> "주식회사 케어플러스"
- */
 function cleanOcrValue(rawVal, extraPrefixRegex = null) {
   let val = String(rawVal || '').trim();
   if (extraPrefixRegex) {
@@ -176,9 +652,6 @@ function cleanOcrValue(rawVal, extraPrefixRegex = null) {
   return val;
 }
 
-/**
- * 사업자등록증 텍스트에서 업태·종목 영역을 추출하여 사업장 업종 분류
- */
 function detectBizTypeFromOcr(rawText, lines) {
   let kindStartIdx = lines.findIndex(l => /사\s*업\s*의\s*종\s*류|업\s*태|종\s*목/.test(l));
   let kindLines = [];
@@ -223,9 +696,6 @@ function detectBizTypeFromOcr(rawText, lines) {
   return { bizType: 'general', detectedSummary };
 }
 
-/**
- * 사업자등록증 OCR 텍스트에서 상호·대표자·등록번호·주소·업종 추출
- */
 function parseBizLicenseText(rawText) {
   const text = String(rawText || '').replace(/\r/g, '\n');
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
@@ -274,9 +744,6 @@ function parseBizLicenseText(rawText) {
   return { storeName, ownerName, bizNumber, address, bizType, detectedSummary };
 }
 
-/**
- * 추출된 사업자등록증 정보를 폼(sg 또는 ob)에 자동 반영
- */
 function applyParsedBizLicenseToForm(prefix, parsed = {}, previewUrl = null) {
   tempBizLicenseDataUrl = previewUrl || tempBizLicenseDataUrl;
   const setIfVal = (id, val) => {
@@ -423,7 +890,7 @@ function buildInitialSubscriptionFromChoice(choice, ownerName, phone) {
 }
 
 // =========================================================================
-// 전용 시작/로그인 페이지 (사장님 · 알바생 카카오 간편 로그인)
+// 전용 시작/로그인 페이지 (사장님 · 알바생 실제 카카오 OAuth 로그인)
 // =========================================================================
 
 export function openOnboardingPage(options = null) {
@@ -512,16 +979,50 @@ export function closeOnboardingPage() {
   document.getElementById('onboarding-page')?.classList.add('hidden');
 }
 
+/**
+ * 사장님 카카오톡 간편 로그인 시작
+ * - Supabase 연결 시 실제 카카오 OAuth가 미인증 상태이면 즉시 카카오 로그인 창으로 이동
+ * - 이미 카카오 인증이 완료된 경우 연결된 매장 선택 또는 최초 1회 프로필 연결 표시
+ */
 export function openBossLoginPanel() {
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+  const kakaoUser = getCurrentKakaoUser();
+
+  if (cloudEnabled && !kakaoUser) {
+    startKakaoOAuthLogin('boss');
+    return;
+  }
+
   document.getElementById('ob-step-1')?.classList.add('hidden');
   document.getElementById('ob-boss-login-panel')?.classList.remove('hidden');
+
+  if (kakaoUser) {
+    const boundStores = getBossOwnedStores(null, null, kakaoUser.id);
+    const savedProf = loadSavedKakaoProfile(kakaoUser.id, 'boss');
+    const resolvedName = savedProf?.ownerName || boundStores[0]?.storeGps?.ownerName || kakaoUser.nickname || '';
+    const resolvedPhone = savedProf?.phone || boundStores[0]?.storeGps?.ownerPhone || boundStores[0]?.storeGps?.phone || kakaoUser.phone || '';
+
+    if (boundStores.length > 0 || (resolvedName && normalizePhoneDigits(resolvedPhone).length >= 8)) {
+      pendingBossAuth = {
+        ownerName: resolvedName || '사장님',
+        phone: resolvedPhone,
+        authUserId: kakaoUser.id,
+        kakaoNickname: kakaoUser.nickname,
+        kakaoEmail: kakaoUser.email
+      };
+      renderBossOwnedStoresStep();
+      return;
+    }
+  }
+
+  renderBossKakaoOAuthBox();
   document.getElementById('ob-boss-auth-step')?.classList.remove('hidden');
   document.getElementById('ob-boss-stores-step')?.classList.add('hidden');
 
   const nameInput = document.getElementById('ob-boss-login-name');
   const phoneInput = document.getElementById('ob-boss-login-phone');
-  if (nameInput) nameInput.value = pendingBossAuth?.ownerName || state.uiState.bossProfile?.ownerName || '';
-  if (phoneInput) phoneInput.value = pendingBossAuth?.phone || state.uiState.bossProfile?.phone || '';
+  if (nameInput) nameInput.value = pendingBossAuth?.ownerName || kakaoUser?.nickname || state.uiState.bossProfile?.ownerName || '';
+  if (phoneInput) phoneInput.value = pendingBossAuth?.phone || kakaoUser?.phone || state.uiState.bossProfile?.phone || '';
 }
 
 export function closeBossLoginPanel() {
@@ -530,17 +1031,21 @@ export function closeBossLoginPanel() {
 }
 
 export function backToBossKakaoAuth() {
+  renderBossKakaoOAuthBox();
   document.getElementById('ob-boss-stores-step')?.classList.add('hidden');
   document.getElementById('ob-boss-auth-step')?.classList.remove('hidden');
 }
 
 function renderBossOwnedStoresStep() {
   if (!pendingBossAuth) return;
-  const ownedStores = getBossOwnedStores(pendingBossAuth.ownerName, pendingBossAuth.phone);
+  const kakaoUser = getCurrentKakaoUser();
+  const authId = pendingBossAuth.authUserId || kakaoUser?.id || null;
+  const ownedStores = getBossOwnedStores(pendingBossAuth.ownerName, pendingBossAuth.phone, authId);
 
   const summaryEl = document.getElementById('ob-boss-auth-summary');
   if (summaryEl) {
-    summaryEl.textContent = `👔 ${pendingBossAuth.ownerName} 사장님 (${pendingBossAuth.phone}) 인증 완료`;
+    const kakaoBadge = kakaoUser ? '💬 카카오 인증 · ' : '👔 ';
+    summaryEl.textContent = `${kakaoBadge}${pendingBossAuth.ownerName} 사장님${pendingBossAuth.phone ? ` (${pendingBossAuth.phone})` : ''}`;
   }
 
   const listEl = document.getElementById('ob-boss-store-list');
@@ -571,6 +1076,14 @@ function renderBossOwnedStoresStep() {
 
 export function submitBossKakaoAuth(e) {
   e.preventDefault();
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+  const kakaoUser = getCurrentKakaoUser();
+
+  if (cloudEnabled && !kakaoUser) {
+    startKakaoOAuthLogin('boss');
+    return;
+  }
+
   const nameEl = document.getElementById('ob-boss-login-name');
   const phoneEl = document.getElementById('ob-boss-login-phone');
   const ownerName = (nameEl?.value || '').trim();
@@ -582,13 +1095,25 @@ export function submitBossKakaoAuth(e) {
     return;
   }
 
-  pendingBossAuth = { ownerName, phone };
+  const authUserId = kakaoUser?.id || null;
+  pendingBossAuth = {
+    ownerName,
+    phone,
+    authUserId,
+    kakaoNickname: kakaoUser?.nickname || '',
+    kakaoEmail: kakaoUser?.email || ''
+  };
+
+  if (authUserId) {
+    saveKakaoProfile(authUserId, 'boss', { ownerName, phone });
+  }
+
   renderBossOwnedStoresStep();
-  const ownedCount = getBossOwnedStores(ownerName, phone).length;
+  const ownedCount = getBossOwnedStores(ownerName, phone, authUserId).length;
   showToast(
     ownedCount > 0
-      ? `💬 카카오 인증 완료! 운영 중인 매장 ${ownedCount}곳을 불러왔습니다.`
-      : `💬 카카오 인증 완료! 새 운영 매장을 생성해 시작해 보세요.`,
+      ? `💬 카카오 계정 연결 완료! 운영 중인 매장 ${ownedCount}곳을 불러왔습니다.`
+      : `💬 카카오 계정 연결 완료! 새 운영 매장을 생성해 시작해 보세요.`,
     'success'
   );
 }
@@ -598,10 +1123,13 @@ export function submitBossPhoneLogin(e) {
 }
 
 export function startNewStoreFromBossLogin() {
-  if (pendingBossAuth) {
+  const kakaoUser = getCurrentKakaoUser();
+  if (pendingBossAuth || kakaoUser) {
     state.uiState.bossProfile = {
-      ownerName: pendingBossAuth.ownerName,
-      phone: pendingBossAuth.phone,
+      ownerName: pendingBossAuth?.ownerName || kakaoUser?.nickname || '',
+      phone: pendingBossAuth?.phone || kakaoUser?.phone || '',
+      authUserId: pendingBossAuth?.authUserId || kakaoUser?.id || null,
+      kakaoEmail: kakaoUser?.email || '',
       isDemo: false
     };
     try {
@@ -616,18 +1144,44 @@ export function loginAsBossStore(storeId, switchMode) {
   const target = state.rootData?.stores?.find(s => s.id === storeId);
   if (!target) return;
 
+  const kakaoUser = getCurrentKakaoUser();
+  const authUserId = pendingBossAuth?.authUserId || kakaoUser?.id || state.uiState.bossProfile?.authUserId || null;
+
   const bossProfile = pendingBossAuth
-    ? { ownerName: pendingBossAuth.ownerName, phone: pendingBossAuth.phone, isDemo: false }
+    ? {
+        ownerName: pendingBossAuth.ownerName,
+        phone: pendingBossAuth.phone,
+        authUserId,
+        kakaoEmail: kakaoUser?.email || '',
+        isDemo: false
+      }
     : (state.uiState.bossProfile || {
-        ownerName: target.storeGps?.ownerName || '사장님',
-        phone: target.storeGps?.ownerPhone || target.storeGps?.phone || '',
+        ownerName: target.storeGps?.ownerName || kakaoUser?.nickname || '사장님',
+        phone: target.storeGps?.ownerPhone || target.storeGps?.phone || kakaoUser?.phone || '',
+        authUserId,
+        kakaoEmail: kakaoUser?.email || '',
         isDemo: false
       });
 
-  const allowed = getBossOwnedStores(bossProfile.ownerName, bossProfile.phone);
+  const allowed = getBossOwnedStores(bossProfile.ownerName, bossProfile.phone, bossProfile.authUserId);
   if (!bossProfile.isDemo && allowed.length > 0 && !allowed.some(s => s.id === target.id)) {
     showToast('운영 권한이 없는 매장에는 접근할 수 없습니다.', 'error');
     return;
+  }
+
+  // 최초 접속 시 카카오 고유 ID를 매장 소유권에 안전하게 영구 바인딩
+  if (authUserId && !bossProfile.isDemo) {
+    if (!target.storeGps) target.storeGps = {};
+    if (!target.storeGps.ownerAuthId) {
+      target.storeGps.ownerAuthId = authUserId;
+    }
+    if (kakaoUser?.email && !target.storeGps.ownerKakaoEmail) {
+      target.storeGps.ownerKakaoEmail = kakaoUser.email;
+    }
+    saveKakaoProfile(authUserId, 'boss', {
+      ownerName: bossProfile.ownerName,
+      phone: bossProfile.phone
+    });
   }
 
   localStorage.setItem(ONBOARDED_KEY, '1');
@@ -676,6 +1230,8 @@ export function submitOnboardingStoreCreate(e, switchMode) {
     return;
   }
 
+  const kakaoUser = getCurrentKakaoUser();
+  const authUserId = kakaoUser?.id || state.uiState.bossProfile?.authUserId || null;
   const ownerName = document.getElementById('ob-owner')?.value.trim() || '사장님';
   const storeName = document.getElementById('ob-store-name')?.value.trim() || '새 매장';
   const bizType = document.getElementById('ob-biz-type')?.value || 'food';
@@ -697,6 +1253,8 @@ export function submitOnboardingStoreCreate(e, switchMode) {
       bizType,
       ownerName,
       ownerPhone: phone,
+      ownerAuthId: authUserId,
+      ownerKakaoEmail: kakaoUser?.email || '',
       bizNumber,
       phone,
       address,
@@ -711,7 +1269,15 @@ export function submitOnboardingStoreCreate(e, switchMode) {
     activeShifts: {}
   });
 
-  const bossProfile = { ownerName, phone, isDemo: false };
+  const bossProfile = {
+    ownerName,
+    phone,
+    authUserId,
+    kakaoEmail: kakaoUser?.email || '',
+    isDemo: false
+  };
+  if (authUserId) saveKakaoProfile(authUserId, 'boss', { ownerName, phone });
+
   state.uiState.bossProfile = bossProfile;
   state.uiState.workerProfile = null;
   state.uiState.authRole = 'boss';
@@ -754,18 +1320,29 @@ export function shouldShowOnboardingOnBoot() {
 
 let lastLogoutAt = 0;
 
-export function logoutUser() {
+export async function logoutUser() {
   const now = Date.now();
   if (now - lastLogoutAt < 500) return;
   lastLogoutAt = now;
 
   const wasWorker = state.uiState.authRole === 'worker';
 
+  // 실제 Supabase Kakao OAuth 세션도 함께 로그아웃 처리
+  const supabase = getSupabaseClient();
+  if (supabase) {
+    try {
+      await supabase.auth.signOut();
+    } catch (e) {
+      console.warn('Supabase signOut error:', e);
+    }
+  }
+
   try {
     localStorage.removeItem(ONBOARDED_KEY);
     localStorage.removeItem(WORKER_SESSION_KEY);
     localStorage.removeItem(BOSS_SESSION_KEY);
     localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+    clearPendingKakaoIntent();
   } catch (e) {
     console.warn('localStorage remove error:', e);
   }
@@ -773,6 +1350,7 @@ export function logoutUser() {
   pendingBossAuth = null;
   pendingWorkerAuth = null;
   pendingInviteTargetStoreId = null;
+  state.uiState.kakaoAuthUser = null;
   state.uiState.bossProfile = null;
   state.uiState.workerProfile = null;
 
@@ -793,7 +1371,7 @@ export function logoutUser() {
   state.uiState.authRole = 'guest';
   openOnboardingPage({ workerOnly: wasWorker });
   window.scrollTo({ top: 0, behavior: 'instant' });
-  showToast('🚪 로그아웃되었습니다. 다시 로그인해 주세요.', 'info');
+  showToast('🚪 카카오 로그아웃이 완료되었습니다. 다시 로그인해 주세요.', 'info');
 }
 
 // =========================================================================
@@ -1029,10 +1607,24 @@ export function loginAsWorker(storeId, empId, switchMode) {
   const emp = targetStore?.employees.find(e => Number(e.id) === Number(empId));
   if (!targetStore || !emp) return;
 
+  const kakaoUser = getCurrentKakaoUser();
+  const authUserId = pendingWorkerAuth?.authUserId || kakaoUser?.id || state.uiState.workerProfile?.authUserId || null;
   const workerProfile = {
     name: pendingWorkerAuth?.name || emp.name,
-    phone: pendingWorkerAuth?.phone || emp.phone || ''
+    phone: pendingWorkerAuth?.phone || emp.phone || '',
+    authUserId
   };
+
+  // 실제 카카오 인증으로 로그인한 경우 해당 직원 ID에 카카오 user.id 영구 바인딩
+  if (authUserId) {
+    if (!targetStore.storeGps) targetStore.storeGps = {};
+    const prevMap = targetStore.storeGps.workerAuthMap || {};
+    if (prevMap[String(emp.id)] !== authUserId) {
+      targetStore.storeGps.workerAuthMap = { ...prevMap, [String(emp.id)]: authUserId };
+      saveData();
+    }
+    saveKakaoProfile(authUserId, 'worker', { name: workerProfile.name, phone: workerProfile.phone });
+  }
 
   localStorage.setItem(ONBOARDED_KEY, '1');
   try {
@@ -1041,7 +1633,8 @@ export function loginAsWorker(storeId, empId, switchMode) {
       storeId: targetStore.id,
       empId: emp.id,
       name: workerProfile.name,
-      phone: workerProfile.phone
+      phone: workerProfile.phone,
+      authUserId
     }));
   } catch (e) { /* ignore */ }
 
@@ -1063,9 +1656,6 @@ export function loginAsWorker(storeId, empId, switchMode) {
   }
 }
 
-/**
- * 2개 이상 매장에서 근무하는 알바생의 근무 매장 즉시 전환
- */
 export function switchWorkerEmployedStore(storeId, switchMode) {
   if (state.uiState.authRole !== 'worker') return;
   const employed = getWorkerEmployedStores();
@@ -1115,11 +1705,20 @@ export function findStoreByInviteCode(code) {
   return state.rootData.stores.find(s => String(s.inviteCode || '').trim().toUpperCase() === upper) || null;
 }
 
-export function openInviteSignupModal(inviteCodeOverride = null) {
+export function openInviteSignupModal(inviteCodeOverride = null, options = {}) {
+  const urlCode = inviteCodeOverride || getInviteCodeFromUrl();
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+  const kakaoUser = getCurrentKakaoUser();
+
+  // 초대링크 없이 온보딩 버튼에서 직접 알바생 로그인을 눌렀고, 아직 카카오 미인증이면 바로 카카오 OAuth 이동
+  if (!urlCode && !options.skipAutoOAuth && cloudEnabled && !kakaoUser) {
+    startKakaoOAuthLogin('worker');
+    return;
+  }
+
   closeAuthGateModal();
   closeOnboardingPage();
 
-  const urlCode = inviteCodeOverride || getInviteCodeFromUrl();
   const matchedStore = findStoreByInviteCode(urlCode);
   pendingInviteTargetStoreId = matchedStore ? matchedStore.id : null;
 
@@ -1138,20 +1737,42 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
     }
   }
 
-  document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
-  document.getElementById('inv-step-store-select')?.classList.add('hidden');
-
-  const nameEl = document.getElementById('inv-auth-name');
-  const phoneEl = document.getElementById('inv-auth-phone');
-  if (nameEl) nameEl.value = pendingWorkerAuth?.name || state.uiState.workerProfile?.name || '';
-  if (phoneEl) phoneEl.value = pendingWorkerAuth?.phone || state.uiState.workerProfile?.phone || '';
-
   const bankEl = document.getElementById('inv-bank');
   const accEl = document.getElementById('inv-account');
   const manualCodeEl = document.getElementById('inv-manual-code-input');
   if (bankEl) bankEl.value = '';
   if (accEl) accEl.value = '';
   if (manualCodeEl) manualCodeEl.value = '';
+
+  // 이미 카카오 인증이 완료되었고 근무 매장 또는 저장된 프로필이 있으면 곧바로 매장 선택 단계로 이동
+  if (kakaoUser) {
+    const boundWorkers = getWorkerEmployedStores(null, null, kakaoUser.id);
+    const savedProf = loadSavedKakaoProfile(kakaoUser.id, 'worker');
+    const resolvedName = savedProf?.name || boundWorkers[0]?.emp?.name || kakaoUser.nickname || '';
+    const resolvedPhone = savedProf?.phone || boundWorkers[0]?.emp?.phone || kakaoUser.phone || '';
+
+    if (boundWorkers.length > 0 || (resolvedName && normalizePhoneDigits(resolvedPhone).length >= 8)) {
+      pendingWorkerAuth = {
+        name: resolvedName || '알바생',
+        phone: resolvedPhone,
+        authUserId: kakaoUser.id,
+        kakaoNickname: kakaoUser.nickname,
+        kakaoEmail: kakaoUser.email
+      };
+      document.getElementById('invite-signup-modal')?.classList.remove('hidden');
+      renderWorkerEmployedStoresStep();
+      return;
+    }
+  }
+
+  renderWorkerKakaoOAuthBox();
+  document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
+  document.getElementById('inv-step-store-select')?.classList.add('hidden');
+
+  const nameEl = document.getElementById('inv-auth-name');
+  const phoneEl = document.getElementById('inv-auth-phone');
+  if (nameEl) nameEl.value = pendingWorkerAuth?.name || kakaoUser?.nickname || state.uiState.workerProfile?.name || '';
+  if (phoneEl) phoneEl.value = pendingWorkerAuth?.phone || kakaoUser?.phone || state.uiState.workerProfile?.phone || '';
 
   document.getElementById('invite-signup-modal')?.classList.remove('hidden');
 }
@@ -1164,6 +1785,7 @@ export function closeInviteSignupModal() {
 }
 
 export function backToWorkerKakaoAuth() {
+  renderWorkerKakaoOAuthBox();
   document.getElementById('inv-step-store-select')?.classList.add('hidden');
   document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
 }
@@ -1171,12 +1793,16 @@ export function backToWorkerKakaoAuth() {
 function renderWorkerEmployedStoresStep() {
   if (!pendingWorkerAuth) return;
 
+  const kakaoUser = getCurrentKakaoUser();
+  const authId = pendingWorkerAuth.authUserId || kakaoUser?.id || null;
+
   const summaryEl = document.getElementById('inv-worker-auth-summary');
   if (summaryEl) {
-    summaryEl.textContent = `🙋‍♂️ ${pendingWorkerAuth.name}님 (${pendingWorkerAuth.phone}) 인증 완료`;
+    const badge = kakaoUser ? '💬 카카오 인증 · ' : '🙋‍♂️ ';
+    summaryEl.textContent = `${badge}${pendingWorkerAuth.name}님${pendingWorkerAuth.phone ? ` (${pendingWorkerAuth.phone})` : ''}`;
   }
 
-  const employedList = getWorkerEmployedStores(pendingWorkerAuth.name, pendingWorkerAuth.phone);
+  const employedList = getWorkerEmployedStores(pendingWorkerAuth.name, pendingWorkerAuth.phone, authId);
   const listEl = document.getElementById('inv-my-stores-list');
 
   if (listEl) {
@@ -1234,6 +1860,14 @@ function renderWorkerEmployedStoresStep() {
 
 export function submitWorkerKakaoAuth(e) {
   e.preventDefault();
+  const cloudEnabled = isSupabaseConfigured() && Boolean(getSupabaseClient());
+  const kakaoUser = getCurrentKakaoUser();
+
+  if (cloudEnabled && !kakaoUser) {
+    startKakaoOAuthLogin('worker');
+    return;
+  }
+
   const nameEl = document.getElementById('inv-auth-name');
   const phoneEl = document.getElementById('inv-auth-phone');
   const name = (nameEl?.value || '').trim();
@@ -1245,7 +1879,18 @@ export function submitWorkerKakaoAuth(e) {
     return;
   }
 
-  pendingWorkerAuth = { name, phone };
+  const authUserId = kakaoUser?.id || null;
+  pendingWorkerAuth = {
+    name,
+    phone,
+    authUserId,
+    kakaoNickname: kakaoUser?.nickname || '',
+    kakaoEmail: kakaoUser?.email || ''
+  };
+
+  if (authUserId) {
+    saveKakaoProfile(authUserId, 'worker', { name, phone });
+  }
 
   const urlCode = getInviteCodeFromUrl();
   if (urlCode && !pendingInviteTargetStoreId) {
@@ -1254,11 +1899,11 @@ export function submitWorkerKakaoAuth(e) {
   }
 
   renderWorkerEmployedStoresStep();
-  const cnt = getWorkerEmployedStores(name, phone).length;
+  const cnt = getWorkerEmployedStores(name, phone, authUserId).length;
   showToast(
     cnt > 0
-      ? `💬 카카오 인증 완료! 근무 중인 매장 ${cnt}곳을 불러왔습니다.`
-      : `💬 카카오 인증 완료! 초대받은 매장에 합류해 주세요.`,
+      ? `💬 카카오 계정 연결 완료! 근무 중인 매장 ${cnt}곳을 불러왔습니다.`
+      : `💬 카카오 계정 연결 완료! 초대받은 매장에 합류해 주세요.`,
     'success'
   );
 }
@@ -1277,7 +1922,11 @@ export function lookupInviteCodeForWorker() {
   }
   pendingInviteTargetStoreId = matched.id;
   renderWorkerEmployedStoresStep();
-  const employed = getWorkerEmployedStores(pendingWorkerAuth?.name, pendingWorkerAuth?.phone);
+  const employed = getWorkerEmployedStores(
+    pendingWorkerAuth?.name,
+    pendingWorkerAuth?.phone,
+    pendingWorkerAuth?.authUserId
+  );
   if (employed.some(x => x.store.id === matched.id)) {
     showToast(`이미 [${matched.storeGps?.name}]에 등록되어 있습니다. 위 목록에서 선택해 주세요.`, 'info');
   } else {
@@ -1304,10 +1953,13 @@ export function submitInviteSignup(e, switchMode) {
   const name = pendingWorkerAuth.name;
   const phone = pendingWorkerAuth.phone;
   const phoneDigits = normalizePhoneDigits(phone);
+  const authUserId = pendingWorkerAuth.authUserId || getCurrentKakaoUser()?.id || null;
   const bank = document.getElementById('inv-bank')?.value.trim() || '';
   const account = document.getElementById('inv-account')?.value.trim() || '';
+  const authMap = st.storeGps?.workerAuthMap || {};
 
   let emp = (st.employees || []).find(x => {
+    if (authUserId && authMap[String(x.id)] === authUserId) return true;
     const xDigits = normalizePhoneDigits(x.phone);
     if (xDigits.length >= 8 && phoneDigits.length >= 8) return xDigits === phoneDigits;
     return (x.name || '').trim() === name && xDigits.length < 8;
@@ -1346,6 +1998,11 @@ export function submitInviteSignup(e, switchMode) {
     st.employees.push(emp);
   }
 
+  if (authUserId) {
+    if (!st.storeGps) st.storeGps = {};
+    st.storeGps.workerAuthMap = { ...(st.storeGps.workerAuthMap || {}), [String(emp.id)]: authUserId };
+  }
+
   saveData();
   pendingInviteTargetStoreId = null;
   document.getElementById('invite-signup-modal')?.classList.add('hidden');
@@ -1361,7 +2018,7 @@ export function openInviteShareModal() {
   if (!state.appData) return;
   const baseUrl = window.location.protocol.startsWith('http')
     ? `${window.location.origin}${window.location.pathname}`
-    : 'https://albacheck.pro/';
+    : 'https://albacheckpro.kr/';
   const inviteUrl = `${baseUrl}?store=${encodeURIComponent(state.appData.inviteCode)}`;
   document.getElementById('invite-share-text').value =
 `[알바체크 PRO] ${state.appData.storeGps.name} 직원 초대 안내
@@ -1456,9 +2113,9 @@ export function openStoreInfoModal(isNewStore = false) {
     if (sizeEl) sizeEl.value = 'under5';
     const planEl = document.getElementById('sg-plan');
     if (planEl) planEl.value = 'pro_trial';
-    document.getElementById('sg-owner').value = state.uiState.bossProfile?.ownerName || pendingBossAuth?.ownerName || '';
+    document.getElementById('sg-owner').value = state.uiState.bossProfile?.ownerName || pendingBossAuth?.ownerName || getCurrentKakaoUser()?.nickname || '';
     document.getElementById('sg-bizno').value = '';
-    if (phoneEl) phoneEl.value = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || '';
+    if (phoneEl) phoneEl.value = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || getCurrentKakaoUser()?.phone || '';
     document.getElementById('sg-address').value = '';
     document.getElementById('sg-lat').value = state.appData?.storeGps?.lat || 37.444916;
     document.getElementById('sg-lng').value = state.appData?.storeGps?.lng || 127.138868;
@@ -1531,14 +2188,26 @@ export function saveStoreInfoForm(e, renderAll) {
     return;
   }
 
+  const kakaoUser = getCurrentKakaoUser();
   const ownerName = document.getElementById('sg-owner').value.trim();
   const workplaceSize = document.getElementById('sg-size')?.value || 'under5';
   const boundOwnerPhone = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || phone;
+  const boundOwnerAuthId = state.uiState.bossProfile?.isDemo
+    ? null
+    : (state.uiState.bossProfile?.authUserId || pendingBossAuth?.authUserId || kakaoUser?.id || (!isNew ? state.appData?.storeGps?.ownerAuthId : null) || null);
+
+  const prevWorkerAuthMap = (!isNew && state.appData?.storeGps?.workerAuthMap)
+    ? state.appData.storeGps.workerAuthMap
+    : {};
+
   const storePayload = {
     name: document.getElementById('sg-name').value.trim(),
     bizType: document.getElementById('sg-biz-type')?.value || 'food',
     ownerName,
     ownerPhone: boundOwnerPhone,
+    ownerAuthId: boundOwnerAuthId,
+    ownerKakaoEmail: kakaoUser?.email || (!isNew ? state.appData?.storeGps?.ownerKakaoEmail : '') || '',
+    workerAuthMap: prevWorkerAuthMap,
     bizNumber: document.getElementById('sg-bizno').value.trim(),
     phone,
     address: document.getElementById('sg-address').value.trim(),
@@ -1567,7 +2236,15 @@ export function saveStoreInfoForm(e, renderAll) {
     const wasGuest = state.uiState.authRole === 'guest';
     const nextBossProfile = state.uiState.bossProfile?.isDemo
       ? state.uiState.bossProfile
-      : { ownerName, phone: boundOwnerPhone, isDemo: false };
+      : {
+          ownerName,
+          phone: boundOwnerPhone,
+          authUserId: boundOwnerAuthId,
+          kakaoEmail: kakaoUser?.email || '',
+          isDemo: false
+        };
+    if (boundOwnerAuthId) saveKakaoProfile(boundOwnerAuthId, 'boss', { ownerName, phone: boundOwnerPhone });
+
     state.uiState.bossProfile = nextBossProfile;
     state.uiState.authRole = 'boss';
     localStorage.setItem(ONBOARDED_KEY, '1');
