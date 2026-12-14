@@ -55,31 +55,31 @@
           <div class="w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center font-black text-2xl mx-auto shadow-lg">
             <i class="fa-solid fa-clock-rotate-left"></i>
           </div>
-          <div class="inline-block px-3 py-1 rounded-full bg-indigo-50 text-brand-700 text-xs font-black">2026 근로기준법 · 주휴수당 · 4대보험</div>
-          <h1 class="text-2xl font-black text-slate-900 tracking-tight">알바체크 PRO 시작하기</h1>
-          <p class="text-xs sm:text-sm font-semibold text-slate-500 leading-relaxed">
-            복잡한 절차 없이 <strong>카카오톡 3초 가입</strong> 후<br/>사업자등록증 사진 한 장으로 매장을 바로 개설하세요.
+          <div id="ob-top-badge" class="inline-block px-3 py-1 rounded-full bg-indigo-50 text-brand-700 text-xs font-black">2026 근로기준법 · 주휴수당 · 4대보험</div>
+          <h1 id="ob-main-title" class="text-2xl font-black text-slate-900 tracking-tight">알바체크 PRO 시작하기</h1>
+          <p id="ob-main-desc" class="text-xs sm:text-sm font-semibold text-slate-500 leading-relaxed">
+            복잡한 입력 없이 <strong>카카오톡 3초 간편 가입</strong>으로<br/>대시보드를 바로 이용하고, <strong>+매장생성</strong>에서 매장을 등록하세요.
           </p>
         </div>
 
         <div class="space-y-3">
-          <button type="button" onclick="startBossKakaoSignup()" class="w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2.5">
+          <button id="btn-ob-boss-signup" type="button" onclick="startBossKakaoSignup()" class="w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2.5">
             <i class="fa-solid fa-comment text-lg"></i> 카카오톡으로 3초 만에 사장님 가입
           </button>
 
-          <button type="button" onclick="closeOnboardingPage(); openInviteSignupModal()" class="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2">
+          <button id="btn-ob-worker-start" type="button" onclick="closeOnboardingPage(); openInviteSignupModal()" class="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2">
             🙋‍♂️ 알바생 초대링크로 시작하기
           </button>
         </div>
 
-        <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 space-y-1">
+        <div id="ob-feature-list" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 space-y-1">
           <div>✅ GPS 반경 내 출퇴근 & 미협의 조기출근 자동 제한</div>
           <div>✅ 주 15시간 주휴수당·4대보험·임금명세서 원클릭</div>
           <div>✅ 업종별 필수서류(근로계약서·보건증) 자동 압축보관</div>
         </div>
 
-        <!-- 샘플 매장 둘러보기 -->
-        <div class="pt-2 border-t border-slate-100 text-center">
+        <!-- 샘플 매장 둘러보기 (사장님/일반 접속 전용) -->
+        <div id="ob-demo-wrap" class="pt-2 border-t border-slate-100 text-center">
           <button type="button" onclick="enterDemoAsBoss()" class="text-xs font-black text-slate-500 hover:text-brand-700 underline underline-offset-4">
             👀 샘플 매장 먼저 둘러보기 →
           </button>
@@ -233,8 +233,8 @@
           <button id="btn-mode-worker" type="button" onclick="switchMode('worker')" class="px-1.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold whitespace-nowrap">🙋‍♂️<span class="hidden xs:inline"> </span>알바뷰</button>
         </div>
 
-        <!-- 계정전환 버튼 -->
-        <button type="button" onclick="openAuthGateModal()" class="px-2 sm:px-3 py-1.5 min-h-[34px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm touch-manipulation">
+        <!-- 계정전환 버튼 (사장님 계정 전용 · 알바생 로그인 시 숨김) -->
+        <button id="btn-header-auth-gate" type="button" onclick="openAuthGateModal()" class="px-2 sm:px-3 py-1.5 min-h-[34px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm touch-manipulation">
           <span id="header-role-icon">👔</span>
           <span id="header-user-badge" class="hidden sm:inline">사장님 계정</span>
           <span class="text-slate-300">⇄</span>
@@ -930,8 +930,6 @@
         </div>
         <button type="button" onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
       </div>
-        <button onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
-      </div>
 
       <!-- 모바일 매장 전환 & 신규생성 -->
       <div class="flex items-center gap-2">
@@ -1136,7 +1134,7 @@
         <div class="flex items-center justify-between gap-2">
           <div>
             <div class="text-xs font-black text-indigo-950">📄 사업자등록증 촬영 · 첨부 자동매핑</div>
-            <div class="text-[11px] font-bold text-indigo-700">상호명·대표자·사업자번호·주소·업종을 자동 인식합니다.</div>
+            <div class="text-[11px] font-bold text-indigo-700">상호·대표자·번호·주소·업종은 자동 인식되며, <strong>연락처는 직접 입력</strong>해 주세요.</div>
           </div>
           <label class="px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black cursor-pointer shrink-0 shadow-sm">
             📷 촬영·첨부
@@ -1170,17 +1168,43 @@
             </select>
           </div>
           <div>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">상시 근로자 수</label>
+            <select id="sg-size" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+              <option value="under5">5인 미만 사업장</option>
+              <option value="over5">5인 이상 사업장</option>
+            </select>
+          </div>
+          <div>
             <label class="block text-xs font-extrabold text-slate-700 mb-1">사업자등록번호</label>
-            <input type="text" id="sg-bizno" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
+            <input type="text" id="sg-bizno" placeholder="000-00-00000" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
           </div>
           <div>
-            <label class="block text-xs font-extrabold text-slate-700 mb-1">매장 연락처</label>
-            <input type="tel" id="sg-phone" maxlength="13" placeholder="010-0000-0000" oninput="formatPhoneInput(this)" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 / 매장 연락처 * <span class="text-brand-600 font-black">(직접 입력)</span></label>
+            <input type="tel" id="sg-phone" maxlength="13" placeholder="010-0000-0000" oninput="formatPhoneInput(this); document.getElementById('sg-phone-error')?.classList.add('hidden'); this.classList.remove('border-rose-500', 'bg-rose-50');" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
+            <p class="text-[10px] font-bold text-slate-500 mt-0.5">사업자등록증에 없어 직접 입력해 주세요.</p>
+            <p id="sg-phone-error" class="hidden text-[11px] font-black text-rose-600 mt-0.5">⚠️ 연락처를 입력해 주세요.</p>
           </div>
-          <div>
+          <div class="sm:col-span-2">
             <label class="block text-xs font-extrabold text-slate-700 mb-1">매장 도로명 주소 *</label>
-            <input type="text" id="sg-address" required class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
+            <input type="text" id="sg-address" required placeholder="도로명 주소 입력" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl" />
           </div>
+        </div>
+
+        <!-- 신규 매장 생성 시 시작할 구독 플랜 선택 -->
+        <div id="sg-plan-wrap" class="hidden p-3.5 rounded-2xl bg-amber-50/70 border-2 border-amber-200 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <label class="block text-xs font-black text-amber-950">💳 시작할 구독 플랜 선택</label>
+            <button type="button" onclick="openPlanGuideModal('store_create')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-brand-700 text-[11px] font-black shadow-sm transition-colors">
+              📋 요금제·서비스 비교
+            </button>
+          </div>
+          <select id="sg-plan" class="w-full px-3 py-2 text-xs sm:text-sm font-black border-2 border-amber-300 rounded-xl bg-white text-slate-900">
+            <option value="pro_trial">🎁 PRO 플랜 30일 무료체험 (추천 · 즉시 적용)</option>
+            <option value="starter">Starter 무료 플랜 (월 0원 · 직원 3명)</option>
+            <option value="pro">🚀 PRO 플랜 구독 신청 (월 9,900원 · 승인 후 적용)</option>
+            <option value="business">🏢 Business 플랜 구독 신청 (월 24,900원 · 다점포)</option>
+          </select>
+          <p class="text-[10px] font-bold text-amber-800">매장 생성 후 대시보드 상단에서 언제든 플랜을 변경하거나 업그레이드할 수 있습니다.</p>
         </div>
 
         <!-- 업종별 근로자 필수 제출 서류 안내 -->

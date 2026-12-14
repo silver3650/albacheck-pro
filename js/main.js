@@ -6,7 +6,7 @@ import { changeCalendarMonth, goCalendarToday, setCalFilterEmp, selectCalendarDa
 import { renderEmployeesTab, openEmployeeModal, closeEmployeeModal, checkModalMinWage, handleContractUpload, removeTempContract, saveEmployeeForm, deleteCurrentEmployee, toggleEmployeeAccessBlock, openEmployeeContractViewer, openTempContractViewer, closeImageViewer } from './ui/employees.js';
 import { renderPayrollTab, renderTaxTab, changeEmpTaxType, openPayslipModal, closePayslipModal } from './ui/payrollTax.js';
 import { updateGuideSubTabUI, syncSimHours, syncSimCoreHours, setSimModel, renderHiringSimulator, setGuideCategory, onGuideSearchInput, toggleGuideItem, expandAllGuideItems, renderGuideWiki } from './ui/guide.js';
-import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, openBossSubRequestModal, closeBossSubRequestModal, updateBossSubRequestPreview, submitBossSubRequest, cancelBossSubRequest, openPlanGuideModal, closePlanGuideModal, selectPlanFromGuide, enterDemoAsBoss, shouldShowOnboardingOnBoot, logoutUser, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, getInviteCodeFromUrl, findStoreByInviteCode, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openWorkerCorrectionModal, closeWorkerCorrectionModal, submitWorkerCorrection, quickForceCloseShift, openBossForceCloseModal, closeBossForceCloseModal, submitBossForceClose, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
+import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, openBossSubRequestModal, closeBossSubRequestModal, updateBossSubRequestPreview, submitBossSubRequest, cancelBossSubRequest, openPlanGuideModal, closePlanGuideModal, selectPlanFromGuide, enterDemoAsBoss, shouldShowOnboardingOnBoot, getSavedWorkerSession, hasWorkerDeviceLock, logoutUser, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, getInviteCodeFromUrl, findStoreByInviteCode, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openWorkerCorrectionModal, closeWorkerCorrectionModal, submitWorkerCorrection, quickForceCloseShift, openBossForceCloseModal, closeBossForceCloseModal, submitBossForceClose, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
 import { isAdminAuthenticated, returnToAdminFromInspect } from './ui/admin.js';
 
 const BOSS_ONLY_TABS = ['payroll', 'tax', 'guide', 'more'];
@@ -157,6 +157,7 @@ export function switchMode(mode) {
   const authGateBtn = document.getElementById('btn-header-auth-gate');
   if (authGateBtn) {
     authGateBtn.classList.toggle('hidden', !isBossAccount);
+    authGateBtn.style.display = isBossAccount ? '' : 'none';
   }
 
   const wpSizeEl = document.getElementById('header-workplace-size');
@@ -297,7 +298,7 @@ Object.assign(window, {
   formatPhoneInput,
   openOnboardingPage,
   closeOnboardingPage,
-  startBossKakaoSignup,
+  startBossKakaoSignup: () => startBossKakaoSignup(switchMode),
   backToOnboardingStep1,
   submitOnboardingStoreCreate: (e) => submitOnboardingStoreCreate(e, switchMode),
   openBossSubRequestModal,
@@ -420,8 +421,8 @@ function applyAdminInspectFromUrl() {
 
   const banner = document.getElementById('admin-inspect-banner');
   const nameEl = document.getElementById('admin-inspect-store-name');
-  if (banner) banner.classList.remove('hidden');
   if (nameEl) nameEl.textContent = targetStore.storeGps?.name || targetStore.id;
+  if (banner) banner.classList.remove('hidden');
   return true;
 }
 
@@ -429,23 +430,24 @@ function applyInviteLinkEntryFromUrl() {
   const inviteCode = getInviteCodeFromUrl();
   if (!inviteCode) return false;
 
-  // 초대링크로 들어온 경우 기존 사장님 세션을 차단하고 알바생 전용 상태로 전환
-  try {
-    localStorage.setItem('albacheck_pro_worker_invite_code_v1', inviteCode);
-  } catch (e) { /* ignore */ }
   state.uiState.authRole = 'guest';
-  closeOnboardingPage();
+  openInviteSignupModal(inviteCode);
+  return true;
+}
 
-  const matched = findStoreByInviteCode(inviteCode);
-  if (matched) {
-    state.rootData.activeStoreId = matched.id;
-    syncCurrentStoreRef();
-    openInviteSignupModal(inviteCode);
-    showToast(`📩 [${matched.storeGps.name}] 알바생 전용 초대링크입니다. 로그인 또는 간편 등록을 진행해 주세요.`, 'info');
-  } else {
-    // 클라우드 동기화 직후 재탐색하기 전 대기 안내
-    openInviteSignupModal(inviteCode);
-  }
+function restoreSavedWorkerSessionIfAny() {
+  const saved = getSavedWorkerSession();
+  if (!saved) return false;
+  const targetStore = state.rootData?.stores?.find(s => s.id === saved.storeId);
+  const targetEmp = targetStore?.employees?.find(e => Number(e.id) === Number(saved.empId));
+  if (!targetStore || !targetEmp) return false;
+
+  state.uiState.authRole = 'worker';
+  state.uiState.authStoreId = targetStore.id;
+  state.uiState.authWorkerId = targetEmp.id;
+  state.uiState.selectedWorkerId = targetEmp.id;
+  syncCurrentStoreRef();
+  switchMode('worker');
   return true;
 }
 
@@ -454,11 +456,18 @@ function initApp() {
     loadData();
     const enteredInspect = applyAdminInspectFromUrl();
     const enteredInvite = !enteredInspect && applyInviteLinkEntryFromUrl();
+    const restoredWorker = !enteredInspect && !enteredInvite && restoreSavedWorkerSessionIfAny();
 
-    if (!enteredInspect && !enteredInvite) {
-      switchMode('boss');
-      if (shouldShowOnboardingOnBoot()) {
+    if (!enteredInspect && !enteredInvite && !restoredWorker) {
+      if (hasWorkerDeviceLock()) {
+        // 알바생 전용 기기에서 로그아웃 상태라면 사장님 모드로 진입하지 않고 알바생 전용 시작화면만 표시
+        state.uiState.authRole = 'guest';
         openOnboardingPage();
+      } else {
+        switchMode('boss');
+        if (shouldShowOnboardingOnBoot()) {
+          openOnboardingPage();
+        }
       }
     }
     if (state.liveTimerInterval) clearInterval(state.liveTimerInterval);
@@ -472,6 +481,12 @@ function initApp() {
         const matched = findStoreByInviteCode(inviteCode);
         if (matched && state.uiState.authRole === 'guest') {
           openInviteSignupModal(inviteCode);
+        }
+        return;
+      }
+      if (state.uiState.authRole === 'guest' && hasWorkerDeviceLock()) {
+        if (!restoreSavedWorkerSessionIfAny()) {
+          openOnboardingPage();
         }
         return;
       }

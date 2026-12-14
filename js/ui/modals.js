@@ -7,170 +7,24 @@ import { makeAtt } from '../utils/laborEngine.js';
 let tempBizLicenseDataUrl = null;
 const ONBOARDED_KEY = 'albacheck_pro_onboarded_v1';
 const WORKER_DEVICE_INVITE_KEY = 'albacheck_pro_worker_invite_code_v1';
+const WORKER_SESSION_KEY = 'albacheck_pro_worker_session_v1';
 
-// =========================================================================
-// 사업자등록증 OCR 파싱 및 자동매핑
-// =========================================================================
-function cleanExtractedField(val) {
-  return (val || '')
-    .replace(/^[\s:：;|\-\]\)\.\,]+/, '')
-    .replace(/\s+/g, ' ')
-    .trim();
+export function getSavedWorkerSession() {
+  try {
+    const raw = localStorage.getItem(WORKER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && parsed.storeId && parsed.empId) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
 }
 
-function parseBizLicenseText(rawText) {
-  const clean = (rawText || '').replace(/\r/g, '');
-  const lines = clean.split('\n').map(l => l.trim()).filter(Boolean);
-
-  // 1. 사업자등록번호 (000-00-00000)
-  const bizNoMatch = clean.match(/(\d{3})\s*[-–—]\s*(\d{2})\s*[-–—]\s*(\d{5})/);
-  const bizNumber = bizNoMatch ? `${bizNoMatch[1]}-${bizNoMatch[2]}-${bizNoMatch[3]}` : '';
-
-  // 2. 상호명 / 법인명(단체명) — 라벨 괄호·콜론 잔여물 완전 제거
-  let storeName = '';
-  const storeLabelRe = /^(?:상\s*호|법\s*인\s*명|단\s*체\s*명)(?:\s*[\(\[\{]?\s*(?:법\s*인\s*명|단\s*체\s*명|상\s*호)\s*[\)\]\}]?)?\s*[:：;|]?\s*(.*)$/;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (/사업자등록증|등록번호|소재지|종목|업태/.test(line)) continue;
-    const m = line.match(storeLabelRe);
-    if (m) {
-      let candidate = cleanExtractedField(m[1]);
-      // 같은 줄에 값이 없으면 다음 줄 확인
-      if (!candidate && lines[i + 1] && !/^(?:성\s*명|대\s*표\s*자|개\s*업|생\s*년|주\s*소|사\s*업\s*장)/.test(lines[i + 1])) {
-        candidate = cleanExtractedField(lines[i + 1]);
-      }
-      // 혹시 남은 (단체명), (법인명), (상호) 접두어 및 콜론 제거
-      candidate = candidate
-        .replace(/^[\(\[\{]?\s*(?:단\s*체\s*명|법\s*인\s*명|상\s*호)\s*[\)\]\}]?\s*[:：;|]?\s*/g, '')
-        .replace(/\s*(?:대\s*표\s*자|성\s*명)\s*[:：;|]?.*$/, '')
-        .trim();
-      if (candidate) {
-        storeName = candidate;
-        break;
-      }
-    }
-  }
-
-  // 3. 대표자 / 성명 — 글자 사이 공백(예: 홍 길 동), 괄호 라벨, 다음 줄까지 유연 추출
-  let ownerName = '';
-  const ownerLabelRe = /(?:대\s*표\s*자|성\s*명)(?:\s*[\(\[\{]?\s*(?:성\s*명|대\s*표\s*자)\s*[\)\]\}]?)?\s*[:：;|]?\s*(.*)$/;
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    // '법인명' 등의 줄과 혼동 방지
-    if (/법\s*인\s*명|상\s*호|세\s*무\s*서\s*장/.test(line) && !/대\s*표\s*자/.test(line)) continue;
-    const m = line.match(ownerLabelRe);
-    if (m) {
-      let rawVal = cleanExtractedField(m[1]);
-      if (!rawVal && lines[i + 1]) {
-        rawVal = cleanExtractedField(lines[i + 1]);
-      }
-      // '외 1명', '생년월일', '개업연월일' 등 뒤따르는 항목 제거
-      rawVal = rawVal
-        .replace(/^[\(\[\{]?\s*(?:성\s*명|대\s*표\s*자)\s*[\)\]\}]?\s*[:：;|]?\s*/g, '')
-        .replace(/(?:외\s*\d+\s*명|생\s*년\s*월\s*일|개\s*업|주\s*민|법\s*인\s*등\s*록).*$/, '')
-        .trim();
-      // 한글 이름 추출 (공백 포함 2~5자 허용: 예 '김 철 수' -> '김철수')
-      const korNameMatch = rawVal.match(/([가-힣](?:\s?[가-힣]){1,4})/);
-      if (korNameMatch) {
-        const compactName = korNameMatch[1].replace(/\s+/g, '');
-        if (compactName.length >= 2 && compactName.length <= 5 && !/^(?:대표자|성명|법인명|단체명|사업장)$/.test(compactName)) {
-          ownerName = compactName;
-          break;
-        }
-      }
-    }
-  }
-
-  // 4. 사업장 소재지(주소)
-  let address = '';
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    const m = line.match(/(?:사\s*업\s*장\s*소\s*재\s*지|소\s*재\s*지|주\s*소)\s*[:：;|]?\s*(.+)/);
-    if (m && m[1]) {
-      address = cleanExtractedField(m[1]);
-      // 주소가 다음 줄에 이어지는 경우(동/호수 등) 보조 결합
-      if (lines[i + 1] && !/^(?:본\s*점|사\s*업\s*의|업\s*태|종\s*목|교\s*부|발\s*급|법\s*인)/.test(lines[i + 1]) && /층|호|동|로|길|\d/.test(lines[i + 1])) {
-        if (address.length < 40) address = `${address} ${lines[i + 1]}`.trim();
-      }
-      break;
-    }
-  }
-
-  // 5. 업태 · 종목 영역만 분리해서 업종 정밀 매핑
-  let bizCategoryText = '';
-  const bizSectionIdx = lines.findIndex(l => /사\s*업\s*의\s*종\s*류|업\s*태|종\s*목/.test(l));
-  if (bizSectionIdx !== -1) {
-    // 사업의 종류 ~ 발급사유/교부사유 직전까지만 추출
-    const sliceLines = [];
-    for (let i = bizSectionIdx; i < Math.min(lines.length, bizSectionIdx + 8); i++) {
-      if (/발\s*급\s*사\s*유|교\s*부\s*사\s*유|공\s*동\s*사\s*업\s*자|국\s*세\s*청/.test(lines[i])) break;
-      sliceLines.push(lines[i]);
-    }
-    bizCategoryText = sliceLines.join(' ');
-  }
-
-  const targetBizText = bizCategoryText || '';
-  let bizType = 'general';
-
-  // 우선순위: 요식업 -> 학원/교육 -> 오프라인 편의점·마트·소매 -> 그 외(서비스·복지·IT·제조·도매·전자상거래 등)는 일반 사업장
-  const isFood = /(?:일반\s*음식|휴게\s*음식|음식점|카페|커피|치킨|제과|베이커리|주점|분식|한식|중식|일식|양식|식당|요식|호프|피자|버거)/.test(targetBizText);
-  const isAcademy = /(?:학원|교습소|독서실|스터디\s*카페|보습|입시|어학원|교습)/.test(targetBizText);
-  const isOfflineRetail = /(?:편의점|슈퍼마켓|대형마트|마트|잡화점|종합\s*소매|음식료품\s*소매|체인가맹)/.test(targetBizText);
-  const isNonRetailService = /(?:서비스|보건|사회\s*복지|복지|요양|케어|의료|정보\s*통신|소프트웨어|전자\s*상거래|통신\s*판매|제조|건설|운수|부동산|컨설팅|협회|단체)/.test(targetBizText);
-
-  if (isFood) {
-    bizType = 'food';
-  } else if (isAcademy) {
-    bizType = 'academy';
-  } else if (isOfflineRetail && !isNonRetailService) {
-    bizType = 'retail';
-  } else {
-    bizType = 'general';
-  }
-
-  return { bizNumber, storeName, ownerName, address, bizType, bizCategoryText };
-}
-
-function applyParsedBizLicenseToForm(prefix, parsed, dataUrl) {
-  tempBizLicenseDataUrl = dataUrl || tempBizLicenseDataUrl;
-  if (prefix === 'bs' || prefix === 'ob') {
-    if (parsed.storeName && document.getElementById(`${prefix}-store-name`)) document.getElementById(`${prefix}-store-name`).value = parsed.storeName;
-    if (parsed.ownerName && document.getElementById(`${prefix}-owner`)) document.getElementById(`${prefix}-owner`).value = parsed.ownerName;
-    if (parsed.bizNumber && document.getElementById(`${prefix}-bizno`)) document.getElementById(`${prefix}-bizno`).value = parsed.bizNumber;
-    if (parsed.address && document.getElementById(`${prefix}-address`)) document.getElementById(`${prefix}-address`).value = parsed.address;
-    if (parsed.bizType && document.getElementById(`${prefix}-biz-type`)) document.getElementById(`${prefix}-biz-type`).value = parsed.bizType;
-  } else {
-    if (parsed.storeName) document.getElementById('sg-name').value = parsed.storeName;
-    if (parsed.ownerName) document.getElementById('sg-owner').value = parsed.ownerName;
-    if (parsed.bizNumber) document.getElementById('sg-bizno').value = parsed.bizNumber;
-    if (parsed.address) document.getElementById('sg-address').value = parsed.address;
-    if (parsed.bizType) {
-      document.getElementById('sg-biz-type').value = parsed.bizType;
-      onStoreBizTypeChange();
-    }
-  }
-
-  const statusEl = document.getElementById(`${prefix}-ocr-status`);
-  if (statusEl) {
-    statusEl.classList.remove('hidden');
-    const bizLabel = BUSINESS_REQUIRED_DOCS[parsed.bizType || 'general']?.label || '기타 일반 사업장';
-    const summaryParts = [
-      parsed.storeName ? `상호: <strong>${parsed.storeName}</strong>` : '',
-      parsed.ownerName ? `대표: <strong>${parsed.ownerName}</strong>` : `<span class="text-amber-700">대표자 직접확인</span>`,
-      parsed.bizNumber ? `번호: <strong>${parsed.bizNumber}</strong>` : '',
-      `업종: <strong>${bizLabel}</strong>`
-    ].filter(Boolean);
-
-    statusEl.innerHTML = `
-      <div class="flex items-center gap-2.5">
-        ${dataUrl ? `<img src="${dataUrl}" alt="사업자등록증" class="w-12 h-14 object-cover rounded-lg border border-slate-300 shrink-0" />` : ''}
-        <div class="min-w-0 flex-1 space-y-0.5">
-          <div class="text-emerald-700 font-black">✅ 사업자등록증 압축 보관 및 자동매핑 완료</div>
-          <div class="text-[11px] text-slate-600 leading-snug">${summaryParts.join(' · ')}</div>
-          <div class="text-[11px] font-bold text-brand-700">📱 전화번호는 사업자등록증에 없으므로 아래 입력란에 직접 입력해 주세요.</div>
-        </div>
-      </div>
-    `;
+export function hasWorkerDeviceLock() {
+  try {
+    return Boolean(localStorage.getItem(WORKER_DEVICE_INVITE_KEY));
+  } catch (e) {
+    return false;
   }
 }
 
@@ -297,10 +151,16 @@ export function openOnboardingPage(workerOnlyStore = null) {
     if (badgeEl) badgeEl.textContent = `🏪 ${storeName} · 알바생 전용`;
     if (titleEl) titleEl.textContent = `${storeName} 알바체크`;
     if (descEl) {
-      descEl.innerHTML = `사장님이 보내주신 초대 매장으로 바로 연결됩니다.<br/><strong>카카오톡 간편 인증</strong>으로 출퇴근과 급여를 확인하세요.`;
+      descEl.innerHTML = `<strong>${storeName}</strong> 소속 알바생 전용 화면입니다.<br/>아래 버튼을 눌러 간편하게 로그인하고 출퇴근을 기록하세요.`;
     }
-    bossBtn?.classList.add('hidden');
-    demoWrap?.classList.add('hidden');
+    if (bossBtn) {
+      bossBtn.classList.add('hidden');
+      bossBtn.style.display = 'none';
+    }
+    if (demoWrap) {
+      demoWrap.classList.add('hidden');
+      demoWrap.style.display = 'none';
+    }
     if (workerBtn) {
       workerBtn.className = 'w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2';
       workerBtn.innerHTML = `<i class="fa-solid fa-comment text-lg"></i> ${storeName} 알바생 로그인 · 시작하기`;
@@ -316,10 +176,16 @@ export function openOnboardingPage(workerOnlyStore = null) {
     if (badgeEl) badgeEl.textContent = '2026 근로기준법 · 주휴수당 · 4대보험';
     if (titleEl) titleEl.textContent = '알바체크 PRO 시작하기';
     if (descEl) {
-      descEl.innerHTML = `복잡한 절차 없이 <strong>카카오톡 3초 가입</strong> 후<br/>사업자등록증 사진 한 장으로 매장을 바로 개설하세요.`;
+      descEl.innerHTML = `복잡한 입력 없이 <strong>카카오톡 3초 간편 가입</strong>으로<br/>대시보드를 바로 이용하고, <strong>+매장생성</strong>에서 매장을 등록하세요.`;
     }
-    bossBtn?.classList.remove('hidden');
-    demoWrap?.classList.remove('hidden');
+    if (bossBtn) {
+      bossBtn.classList.remove('hidden');
+      bossBtn.style.display = '';
+    }
+    if (demoWrap) {
+      demoWrap.classList.remove('hidden');
+      demoWrap.style.display = '';
+    }
     if (workerBtn) {
       workerBtn.className = 'w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2';
       workerBtn.innerHTML = `🙋‍♂️ 알바생 초대링크로 시작하기`;
@@ -344,25 +210,20 @@ export function closeOnboardingPage() {
   document.getElementById('onboarding-page')?.classList.add('hidden');
 }
 
-export function startBossKakaoSignup() {
-  document.getElementById('ob-owner').value = '김사장';
-  const phoneEl = document.getElementById('ob-phone');
-  if (phoneEl) {
-    phoneEl.value = '';
-    phoneEl.classList.remove('border-rose-500', 'bg-rose-50');
-  }
-  document.getElementById('ob-phone-error')?.classList.add('hidden');
-  document.getElementById('ob-store-name').value = '';
-  document.getElementById('ob-bizno').value = '';
-  document.getElementById('ob-address').value = '';
-  document.getElementById('ob-biz-type').value = 'food';
-  document.getElementById('ob-size').value = 'under5';
-  const planEl = document.getElementById('ob-plan');
-  if (planEl) planEl.value = 'pro_trial';
+export function startBossKakaoSignup(switchMode) {
+  // 말 그대로 3초 간편 가입: 복잡한 사업자 정보 입력 없이 즉시 사장님 대시보드로 입장
+  localStorage.setItem(ONBOARDED_KEY, '1');
+  try {
+    localStorage.removeItem(WORKER_SESSION_KEY);
+    localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+  } catch (e) { /* ignore */ }
 
-  document.getElementById('ob-step-1')?.classList.add('hidden');
-  document.getElementById('ob-step-2')?.classList.remove('hidden');
-  showToast('💬 카카오톡 인증 완료! 사업자등록증을 올리신 뒤 휴대폰 번호를 직접 입력해 주세요.', 'success');
+  state.uiState.authRole = 'boss';
+  syncCurrentStoreRef();
+  closeOnboardingPage();
+  closeAuthGateModal();
+  if (typeof switchMode === 'function') switchMode('boss');
+  showToast('💬 카카오톡 3초 간편 가입 완료! 대시보드를 확인하고 [+매장생성]으로 내 매장을 등록해 보세요.', 'success');
 }
 
 export function backToOnboardingStep1() {
@@ -606,14 +467,15 @@ export function cancelBossSubRequest(renderAll) {
 // =========================================================================
 // 구독 모델별 서비스 안내 · 요금제 비교 모달
 // =========================================================================
-let planGuideContext = 'onboarding'; // 'onboarding' | 'request'
+let planGuideContext = 'onboarding'; // 'onboarding' | 'store_create' | 'request'
 
 export function openPlanGuideModal(context = 'onboarding') {
   planGuideContext = context;
   const trialBtn = document.getElementById('btn-guide-pro-trial');
   if (trialBtn) {
-    // 대시보드 구독 변경 창에서는 30일 무료체험 버튼 숨기고 일반 PRO 선택만 노출
-    trialBtn.classList.toggle('hidden', context !== 'onboarding');
+    // 대시보드 구독 변경 창에서는 30일 무료체험 버튼 숨기고, 신규 매장 생성/가입 시에는 노출
+    const allowTrial = context === 'onboarding' || context === 'store_create';
+    trialBtn.classList.toggle('hidden', !allowTrial);
   }
   document.getElementById('plan-guide-modal')?.classList.remove('hidden');
 }
@@ -633,6 +495,9 @@ export function selectPlanFromGuide(planCode) {
   if (planGuideContext === 'onboarding') {
     const obPlanEl = document.getElementById('ob-plan');
     if (obPlanEl) obPlanEl.value = planCode;
+  } else if (planGuideContext === 'store_create') {
+    const sgPlanEl = document.getElementById('sg-plan');
+    if (sgPlanEl) sgPlanEl.value = planCode;
   } else {
     const bsrPlanEl = document.getElementById('bsr-plan');
     if (bsrPlanEl) {
@@ -676,6 +541,7 @@ export function logoutUser() {
 
   try {
     localStorage.removeItem(ONBOARDED_KEY);
+    localStorage.removeItem(WORKER_SESSION_KEY);
   } catch (e) {
     console.warn('localStorage remove error:', e);
   }
@@ -700,10 +566,9 @@ export function logoutUser() {
 }
 
 // =========================================================================
-// 모바일 더보기 시트 & 인증 게이트 모달
+// 모바일 전체메뉴 & 계정전환 게이트 모달
 // =========================================================================
 export function openMobileMoreDrawer() {
-  if (state.uiState.authRole !== 'boss' || state.uiState.mode !== 'boss') return;
   if (state.appData) {
     const sub = document.getElementById('drawer-store-subtitle');
     if (sub) sub.textContent = `${state.appData.storeGps.name} · 초대코드 ${state.appData.inviteCode}`;
@@ -752,6 +617,10 @@ export function closeAuthGateModal() {
 
 export function loginAsBoss(switchMode) {
   localStorage.setItem(ONBOARDED_KEY, '1');
+  try {
+    localStorage.removeItem(WORKER_SESSION_KEY);
+    localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+  } catch (e) { /* ignore */ }
   state.uiState.authRole = 'boss';
   syncCurrentStoreRef();
   closeAuthGateModal();
@@ -766,11 +635,12 @@ export function loginAsWorker(storeId, empId, switchMode) {
   if (!targetStore || !emp) return;
 
   localStorage.setItem(ONBOARDED_KEY, '1');
-  if (targetStore.inviteCode) {
-    try {
+  try {
+    if (targetStore.inviteCode) {
       localStorage.setItem(WORKER_DEVICE_INVITE_KEY, targetStore.inviteCode);
-    } catch (e) { /* ignore */ }
-  }
+    }
+    localStorage.setItem(WORKER_SESSION_KEY, JSON.stringify({ storeId: targetStore.id, empId: emp.id }));
+  } catch (e) { /* ignore */ }
   state.uiState.authRole = 'worker';
   state.uiState.authStoreId = targetStore.id;
   state.uiState.authWorkerId = emp.id;
@@ -787,11 +657,11 @@ export function loginAsWorker(storeId, empId, switchMode) {
 }
 
 // =========================================================================
-// 사장님 회원가입 위자드 (호환성 유지)
+// 사장님 회원가입 위자드 (매장 생성 모달로 통합 연결)
 // =========================================================================
 export function openBossSignupWizard() {
   closeAuthGateModal();
-  openOnboardingPage();
+  openStoreInfoModal(true);
 }
 
 export function closeBossSignupWizard() {
@@ -852,6 +722,17 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
       lockedBox.classList.remove('hidden');
       document.getElementById('inv-locked-code-badge').textContent = matchedStore.inviteCode;
       document.getElementById('inv-locked-store-name').textContent = matchedStore.storeGps.name;
+    }
+    closeBtn?.classList.add('hidden');
+    cancelBtn?.classList.add('hidden');
+  } else if (urlCode) {
+    // 초대코드가 있는데 아직 클라우드에서 매장 정보를 동기화 중인 경우 타 매장 노출 차단
+    lockedInviteStoreId = '__PENDING_SYNC__';
+    selectWrap?.classList.add('hidden');
+    if (lockedBox) {
+      lockedBox.classList.remove('hidden');
+      document.getElementById('inv-locked-code-badge').textContent = urlCode;
+      document.getElementById('inv-locked-store-name').textContent = '초대 매장 정보를 불러오는 중...';
     }
     closeBtn?.classList.add('hidden');
     cancelBtn?.classList.add('hidden');
@@ -1056,19 +937,30 @@ export function openStoreInfoModal(isNewStore = false) {
   tempBizLicenseDataUrl = null;
   document.getElementById('sg-is-new').value = isNewStore ? 'true' : 'false';
   document.getElementById('sg-modal-title').textContent = isNewStore
-    ? '🏪 신규 매장 등록 — 독립 데이터 공간 생성'
+    ? '🏪 신규 매장 생성 — 사업자 정보 · 구독 설정'
     : '🏪 매장 정보 수정 및 GPS 설정';
 
   const ocrBox = document.getElementById('sg-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
 
+  const phoneEl = document.getElementById('sg-phone');
+  if (phoneEl) phoneEl.classList.remove('border-rose-500', 'bg-rose-50');
+  document.getElementById('sg-phone-error')?.classList.add('hidden');
+
+  const planWrap = document.getElementById('sg-plan-wrap');
+  if (planWrap) planWrap.classList.toggle('hidden', !isNewStore);
+
   if (isNewStore) {
     const randCode = 'SHOP-' + Math.floor(1000 + Math.random() * 9000);
     document.getElementById('sg-name').value = '';
     document.getElementById('sg-biz-type').value = 'food';
-    document.getElementById('sg-owner').value = state.appData?.storeGps?.ownerName || '';
+    const sizeEl = document.getElementById('sg-size');
+    if (sizeEl) sizeEl.value = 'under5';
+    const planEl = document.getElementById('sg-plan');
+    if (planEl) planEl.value = 'pro_trial';
+    document.getElementById('sg-owner').value = '';
     document.getElementById('sg-bizno').value = '';
-    document.getElementById('sg-phone').value = '';
+    if (phoneEl) phoneEl.value = '';
     document.getElementById('sg-address').value = '';
     document.getElementById('sg-lat').value = state.appData?.storeGps?.lat || 37.444916;
     document.getElementById('sg-lng').value = state.appData?.storeGps?.lng || 127.138868;
@@ -1078,9 +970,11 @@ export function openStoreInfoModal(isNewStore = false) {
     const g = state.appData.storeGps;
     document.getElementById('sg-name').value = g.name || '';
     document.getElementById('sg-biz-type').value = g.bizType || 'food';
+    const sizeEl = document.getElementById('sg-size');
+    if (sizeEl) sizeEl.value = state.appData.workplaceSize || 'under5';
     document.getElementById('sg-owner').value = g.ownerName || '';
     document.getElementById('sg-bizno').value = g.bizNumber || '';
-    document.getElementById('sg-phone').value = g.phone || '';
+    if (phoneEl) phoneEl.value = g.phone || '';
     document.getElementById('sg-address').value = g.address || '';
     document.getElementById('sg-lat').value = g.lat || 37.444916;
     document.getElementById('sg-lng').value = g.lng || 127.138868;
@@ -1123,12 +1017,37 @@ export function saveStoreInfoForm(e, renderAll) {
   e.preventDefault();
   const isNew = document.getElementById('sg-is-new').value === 'true';
   const inviteCode = document.getElementById('sg-invite-code-badge').textContent;
+  const phoneEl = document.getElementById('sg-phone');
+  const phoneErrEl = document.getElementById('sg-phone-error');
+  const phone = formatKoreanPhone(phoneEl ? phoneEl.value.trim() : '');
+  if (phoneEl) phoneEl.value = phone;
+  const phoneDigits = phone.replace(/\D/g, '');
+
+  // 신규 매장 생성 시 연락처 미입력 검증
+  if (isNew && (!phone || phoneDigits.length < 9)) {
+    if (phoneErrEl) {
+      phoneErrEl.textContent = !phone
+        ? '⚠️ 연락처(휴대폰 번호)를 직접 입력해 주세요.'
+        : '⚠️ 올바른 연락처(숫자 9자리 이상)를 입력해 주세요.';
+      phoneErrEl.classList.remove('hidden');
+    }
+    if (phoneEl) {
+      phoneEl.classList.add('border-rose-500', 'bg-rose-50');
+      phoneEl.focus();
+      phoneEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    showToast('📱 연락처가 입력되지 않았습니다. 직접 입력 후 저장해 주세요!', 'warning');
+    return;
+  }
+
+  const ownerName = document.getElementById('sg-owner').value.trim();
+  const workplaceSize = document.getElementById('sg-size')?.value || 'under5';
   const storePayload = {
     name: document.getElementById('sg-name').value.trim(),
     bizType: document.getElementById('sg-biz-type')?.value || 'food',
-    ownerName: document.getElementById('sg-owner').value.trim(),
+    ownerName,
     bizNumber: document.getElementById('sg-bizno').value.trim(),
-    phone: document.getElementById('sg-phone').value.trim(),
+    phone,
     address: document.getElementById('sg-address').value.trim(),
     lat: Number(document.getElementById('sg-lat').value),
     lng: Number(document.getElementById('sg-lng').value),
@@ -1138,11 +1057,15 @@ export function saveStoreInfoForm(e, renderAll) {
 
   if (isNew) {
     const newStoreId = 'store-' + Date.now();
+    const planChoice = document.getElementById('sg-plan')?.value || 'pro_trial';
+    const initialSub = buildInitialSubscriptionFromChoice(planChoice, ownerName, phone);
+
     state.rootData.stores.push({
       id: newStoreId,
       inviteCode,
-      workplaceSize: 'under5',
+      workplaceSize,
       storeGps: storePayload,
+      subscription: initialSub,
       employees: [],
       attendances: [],
       activeShifts: {}
@@ -1152,8 +1075,15 @@ export function saveStoreInfoForm(e, renderAll) {
     saveData();
     closeStoreInfoModal();
     if (typeof renderAll === 'function') renderAll();
-    showToast(`🎉 신규 매장 [${storePayload.name}] 개설 완료! (초대코드: ${inviteCode})`, 'success');
+
+    const subMsg = planChoice === 'pro_trial'
+      ? 'PRO 30일 무료체험이 즉시 적용되었습니다!'
+      : (planChoice === 'pro' || planChoice === 'business')
+        ? `${planChoice.toUpperCase()} 구독 신청이 접수되었습니다.`
+        : `초대코드: ${inviteCode}`;
+    showToast(`🎉 신규 매장 [${storePayload.name}] 생성 완료! ${subMsg}`, 'success');
   } else {
+    state.appData.workplaceSize = workplaceSize;
     state.appData.storeGps = storePayload;
     saveData();
     closeStoreInfoModal();
