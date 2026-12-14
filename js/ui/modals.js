@@ -1,13 +1,39 @@
 import { EMP_COLORS, LEGAL_MIN_WAGE_2026, TODAY_STR, BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
 import { StorageService } from '../services/storage.js';
 import { state, syncCurrentStoreRef, saveData, showToast } from '../state/store.js';
-import { getEmpColor, getEmpDisplayInfo, timeToMin, minToTime, calcStayHours, calcLegalBreakMin, formatKoreanPhone } from '../utils/helpers.js';
+import {
+  getEmpColor,
+  getEmpDisplayInfo,
+  timeToMin,
+  minToTime,
+  calcStayHours,
+  calcLegalBreakMin,
+  fmtWon,
+  formatKoreanPhone
+} from '../utils/helpers.js';
 import { makeAtt } from '../utils/laborEngine.js';
+import { getStoreSubscription } from './admin.js';
+
+// =========================================================================
+// 세션 키 · 내부 상태 변수
+// =========================================================================
 
 let tempBizLicenseDataUrl = null;
+let planGuideContext = 'store_create'; // 'onboarding' | 'store_create' | 'request'
+
 const ONBOARDED_KEY = 'albacheck_pro_onboarded_v1';
 const WORKER_DEVICE_INVITE_KEY = 'albacheck_pro_worker_invite_code_v1';
 const WORKER_SESSION_KEY = 'albacheck_pro_worker_session_v1';
+const BOSS_SESSION_KEY = 'albacheck_pro_boss_session_v1';
+
+// 현재 카카오 로그인 진행 중인 임시 인증 상태
+let pendingBossAuth = null;   // { ownerName, phone }
+let pendingWorkerAuth = null; // { name, phone }
+let pendingInviteTargetStoreId = null;
+
+function normalizePhoneDigits(phone) {
+  return String(phone || '').replace(/\D/g, '');
+}
 
 export function getSavedWorkerSession() {
   try {
@@ -15,6 +41,17 @@ export function getSavedWorkerSession() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     return (parsed && parsed.storeId && parsed.empId) ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+export function getSavedBossSession() {
+  try {
+    const raw = localStorage.getItem(BOSS_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return (parsed && (parsed.ownerName || parsed.phone || parsed.isDemo)) ? parsed : null;
   } catch (e) {
     return null;
   }
@@ -29,114 +66,393 @@ export function hasWorkerDeviceLock() {
 }
 
 /**
- * OCR 인식률 향상을 위한 고해상도·고대비 흑백 전처리 캔버스 생성
+ * 사장님 본인(성명·연락처)이 실제 운영하는 매장만 엄격히 필터링
+ * (운영하지 않는 타 사장님 매장은 절대 반환하지 않음)
  */
-function createOcrPreprocessedUrl(img) {
-  const canvas = document.createElement('canvas');
-  const maxW = 1800;
-  let w = img.width, h = img.height;
-  if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
-  else if (w < 1000) { const scale = Math.min(2, 1200 / Math.max(1, w)); w = Math.round(w * scale); h = Math.round(h * scale); }
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(0, 0, w, h);
-  ctx.drawImage(img, 0, 0, w, h);
+export function getBossOwnedStores(ownerName = null, phone = null) {
+  const stores = state.rootData?.stores || [];
+  const profile = (ownerName || phone)
+    ? { ownerName: ownerName || '', phone: phone || '' }
+    : state.uiState.bossProfile;
 
-  try {
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      // 그레이스케일 변환 + 대비 강조 (한글 자소 선명화)
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const enhanced = gray < 165 ? Math.max(0, gray * 0.72) : Math.min(255, gray * 1.15);
-      data[i] = data[i + 1] = data[i + 2] = enhanced;
-    }
-    ctx.putImageData(imgData, 0, 0);
-  } catch (e) {
-    // 픽셀 접근 불가 시 원본 캔버스 그대로 사용
+  if (!profile) return [];
+  if (profile.isDemo) {
+    const demoStores = stores.filter(st => {
+      const g = st.storeGps || {};
+      return st.id === 'store-1' || (g.ownerName || '').trim() === '김사장';
+    });
+    return demoStores.length > 0 ? demoStores : stores.slice(0, 1);
   }
-  return canvas.toDataURL('image/png');
+
+  const inputName = (profile.ownerName || '').trim();
+  const inputDigits = normalizePhoneDigits(profile.phone);
+
+  return stores.filter(st => {
+    const g = st.storeGps || {};
+    const stOwnerName = (g.ownerName || '').trim();
+    const stPhoneDigits = normalizePhoneDigits(g.phone);
+    const stOwnerPhoneDigits = normalizePhoneDigits(g.ownerPhone);
+
+    // 1. 휴대폰/대표자 연락처가 정확히 일치하는 경우
+    if (inputDigits.length >= 8) {
+      if (stOwnerPhoneDigits && stOwnerPhoneDigits === inputDigits) return true;
+      if (stPhoneDigits && stPhoneDigits === inputDigits) return true;
+    }
+
+    // 2. 대표자 성명이 일치하고, 매장에 다른 010 번호가 바인딩되어 있지 않은 경우(예: 031 유선 매장번호)
+    if (inputName && stOwnerName && stOwnerName === inputName) {
+      if (stOwnerPhoneDigits && inputDigits.length >= 8 && stOwnerPhoneDigits !== inputDigits) return false;
+      if (stPhoneDigits.startsWith('010') && inputDigits.length >= 8 && stPhoneDigits !== inputDigits) return false;
+      return true;
+    }
+
+    return false;
+  });
 }
 
-export async function handleBizLicenseUpload(event, prefix = 'sg') {
-  const file = event.target.files?.[0];
+/**
+ * 알바생 본인(성명·휴대폰)이 실제로 근무 등록된 매장 목록만 필터링
+ * (근무하지 않는 매장은 절대 반환하지 않음)
+ */
+export function getWorkerEmployedStores(name = null, phone = null) {
+  const stores = state.rootData?.stores || [];
+  const profile = (name || phone)
+    ? { name: name || '', phone: phone || '' }
+    : state.uiState.workerProfile;
+
+  if (!profile) return [];
+  const inputName = (profile.name || '').trim();
+  const inputDigits = normalizePhoneDigits(profile.phone);
+  const results = [];
+
+  stores.forEach(st => {
+    const matchedEmp = (st.employees || []).find(emp => {
+      const empName = (emp.name || '').trim();
+      const empDigits = normalizePhoneDigits(emp.phone);
+
+      // 휴대폰 번호 일치 (가장 정확한 식별)
+      if (inputDigits.length >= 8 && empDigits.length >= 8) {
+        if (empDigits === inputDigits) {
+          return !inputName || empName === inputName;
+        }
+        return false;
+      }
+
+      // 직원 데이터에 휴대폰 번호가 비어있는 경우 성명으로 매칭
+      if (inputName && empName === inputName && empDigits.length < 8) {
+        return true;
+      }
+      return false;
+    });
+
+    if (matchedEmp) {
+      results.push({ store: st, emp: matchedEmp });
+    }
+  });
+
+  return results;
+}
+
+// =========================================================================
+// 사업자등록증 OCR 인식 · 자동매핑 헬퍼
+// =========================================================================
+
+/**
+ * OCR 추출 값 앞쪽의 불필요한 괄호 라벨·구분 기호 정제
+ * 예: "(단체명) : 주식회사 케어플러스" -> "주식회사 케어플러스"
+ */
+function cleanOcrValue(rawVal, extraPrefixRegex = null) {
+  let val = String(rawVal || '').trim();
+  if (extraPrefixRegex) {
+    val = val.replace(extraPrefixRegex, '').trim();
+  }
+  // 앞쪽 괄호 라벨 반복 제거: (단체명), (법인명), (상호), (대표자), (본점) 등
+  const bracketLabelRe = /^[\(\[\{]\s*(?:단\s*체\s*명|법\s*인\s*명|상\s*호\s*명?|대\s*표\s*자|성\s*명|본\s*점|사\s*업\s*장)\s*[\)\]\}]\s*[:：\-|·]?\s*/i;
+  while (bracketLabelRe.test(val)) {
+    val = val.replace(bracketLabelRe, '').trim();
+  }
+  // 앞쪽 잔여 콜론·구분기호 제거
+  val = val.replace(/^[:：\-|·\s]+/, '').trim();
+  return val;
+}
+
+/**
+ * 사업자등록증 텍스트에서 업태·종목 영역을 추출하여 사업장 업종 분류
+ * - 제조업·도매/전자상거래·통신판매·서비스업·법인 일반 등은 'general(기타 일반 사업장)'으로 정확히 매핑
+ * - 오프라인 편의점·마트·단독 소매업만 'retail'로 매핑
+ */
+function detectBizTypeFromOcr(rawText, lines) {
+  // 1. '사업의 종류 / 업태 / 종목' 구간 텍스트만 우선 추출 (상호·주소 오인식 방지)
+  let kindStartIdx = lines.findIndex(l => /사\s*업\s*의\s*종\s*류|업\s*태|종\s*목/.test(l));
+  let kindLines = [];
+  if (kindStartIdx !== -1) {
+    for (let i = kindStartIdx; i < lines.length; i++) {
+      const line = lines[i];
+      if (i > kindStartIdx && /발\s*급\s*사\s*유|공\s*동\s*사\s*업\s*자|세\s*무\s*서\s*장|국\s*세\s*청/.test(line)) {
+        break;
+      }
+      kindLines.push(line);
+    }
+  }
+
+  const kindText = kindLines.length > 0 ? kindLines.join(' ') : rawText;
+  const compactKind = kindText.replace(/\s+/g, ' ').trim();
+
+  // 업태·종목 요약 표시용 문자열 추출
+  const bizStatusMatch = compactKind.match(/업\s*태\s*[:：]?\s*([^종\n]{1,40})/);
+  const bizItemMatch = compactKind.match(/종\s*목\s*[:：]?\s*([^\n]{1,60})/);
+  const detectedSummary = [
+    bizStatusMatch ? `업태: ${cleanOcrValue(bizStatusMatch[1])}` : '',
+    bizItemMatch ? `종목: ${cleanOcrValue(bizItemMatch[1])}` : ''
+  ].filter(Boolean).join(' / ');
+
+  // 2. 업종 우선 판별
+  // (1) 일반음식점·카페·치킨 (요식업·보건증 필수 업종)
+  const isFoodService = /(?:일반\s*음식|휴게\s*음식|숙박\s*및\s*음식|음식점업?|커피\s*전문|카페|치킨|한식|중식|일식|양식|분식|제과점|베이커리|주점|호프|식당|패스트푸드|디저트\s*카페)/i.test(compactKind);
+  const isFoodWholesaleOrMfgOnly = /(?:제조업?|도매업?|전자상거래|통신판매)/.test(compactKind) && !/(?:음식점|카페|커피\s*전문|식당|휴게음식|일반음식)/.test(compactKind);
+  if (isFoodService && !isFoodWholesaleOrMfgOnly) {
+    return { bizType: 'food', detectedSummary };
+  }
+
+  // (2) 학원·스터디카페·교습소
+  if (/(?:학원|교습소|교습|교육\s*서비스|스터디\s*카페|독서실|보습|어학원)/i.test(compactKind)) {
+    return { bizType: 'academy', detectedSummary };
+  }
+
+  // (3) 편의점·마트·오프라인 소매업
+  const isExplicitOfflineRetail = /(?:편의점|슈퍼마켓|슈퍼|대형\s*마트|마트|잡화점|문구점|철물점|화원|꽃집|식료품\s*소매|의류\s*소매|화장품\s*소매|소매점)/i.test(compactKind);
+  const hasNonRetailPrimary = /(?:제조업?|도매|전자상거래|통신판매|무역|수출입|소프트웨어|정보통신|서비스업?|건설|운수|부동산|임대|사회복지|보건|의료|컨설팅|전문\s*과학|연구|개발)/i.test(compactKind);
+  const isPureRetail = /소매업?/.test(compactKind) && !hasNonRetailPrimary;
+
+  if (isExplicitOfflineRetail || isPureRetail) {
+    return { bizType: 'retail', detectedSummary };
+  }
+
+  // (4) 그 외 제조·도소매 유통·전자상거래·서비스·법인 사업장은 기타 일반 사업장
+  return { bizType: 'general', detectedSummary };
+}
+
+/**
+ * 사업자등록증 OCR 텍스트에서 상호·대표자·등록번호·주소·업종 추출
+ */
+function parseBizLicenseText(rawText) {
+  const text = String(rawText || '').replace(/\r/g, '\n');
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+
+  let bizNumber = '';
+  const bizMatch = text.match(/(\d{3}\s*[-–]\s*\d{2}\s*[-–]\s*\d{5})/);
+  if (bizMatch) bizNumber = bizMatch[1].replace(/\s+/g, '');
+
+  const extractAfter = (regex) => {
+    for (let i = 0; i < lines.length; i++) {
+      const m = lines[i].match(regex);
+      if (m && m[1]) {
+        const val = m[1].trim();
+        if (val) return val;
+      }
+      // 라벨만 있고 실제 값이 바로 다음 줄에 내려간 경우 보완
+      if (regex.test(lines[i]) && lines[i + 1]) {
+        const nextLine = lines[i + 1].trim();
+        if (nextLine && !/(?:등\s*록\s*번\s*호|대\s*표\s*자|개\s*업\s*연\s*월\s*일|소\s*재\s*지)/.test(nextLine)) {
+          return nextLine;
+        }
+      }
+    }
+    return '';
+  };
+
+  // 상호 / 법인명(단체명) 추출 후 "(단체명) :" 등 접두 라벨 완전 제거
+  const rawStoreName = extractAfter(/(?:법\s*인\s*명|상\s*호\s*명?|단\s*체\s*명)(?:\s*\([^)]*\))?\s*[:：\-|]?\s*(.*)$/);
+  const storeName = cleanOcrValue(
+    rawStoreName,
+    /^(?:법\s*인\s*명|상\s*호\s*명?|단\s*체\s*명)\s*/i
+  );
+
+  // 대표자 성명 추출 및 정제
+  const rawOwnerName = extractAfter(/(?:대\s*표\s*자|성\s*명)(?:\s*\([^)]*\))?\s*[:：\-|]?\s*([가-힣a-zA-Z\s]{2,20})/);
+  const ownerName = cleanOcrValue(
+    rawOwnerName,
+    /^(?:대\s*표\s*자|성\s*명)\s*/i
+  );
+
+  // 사업장 소재지 추출 및 정제
+  const rawAddress = extractAfter(/(?:사\s*업\s*장\s*소\s*재\s*지|본\s*점\s*소\s*재\s*지|소\s*재\s*지)\s*[:：\-|]?\s*(.*)$/);
+  const address = cleanOcrValue(
+    rawAddress,
+    /^(?:사\s*업\s*장\s*소\s*재\s*지|본\s*점\s*소\s*재\s*지|소\s*재\s*지)\s*/i
+  );
+
+  const { bizType, detectedSummary } = detectBizTypeFromOcr(text, lines);
+
+  return { storeName, ownerName, bizNumber, address, bizType, detectedSummary };
+}
+
+/**
+ * 추출된 사업자등록증 정보를 폼(sg 또는 ob)에 자동 반영
+ */
+function applyParsedBizLicenseToForm(prefix, parsed = {}, previewUrl = null) {
+  tempBizLicenseDataUrl = previewUrl || tempBizLicenseDataUrl;
+  const setIfVal = (id, val) => {
+    const el = document.getElementById(id);
+    if (el && val) el.value = val;
+  };
+
+  setIfVal(prefix === 'ob' ? 'ob-store-name' : 'sg-name', parsed.storeName);
+  setIfVal(`${prefix}-owner`, parsed.ownerName);
+  setIfVal(`${prefix}-bizno`, parsed.bizNumber);
+  setIfVal(`${prefix}-address`, parsed.address);
+  if (parsed.bizType) {
+    setIfVal(`${prefix}-biz-type`, parsed.bizType);
+    if (prefix === 'sg') onStoreBizTypeChange();
+  }
+
+  const bizInfo = BUSINESS_REQUIRED_DOCS[parsed.bizType || 'general'] || BUSINESS_REQUIRED_DOCS.general;
+  const statusEl = document.getElementById(`${prefix}-ocr-status`);
+  if (statusEl) {
+    statusEl.classList.remove('hidden');
+    statusEl.innerHTML = `
+      <div class="flex items-center gap-2.5">
+        ${previewUrl ? `<img src="${previewUrl}" alt="사업자등록증" class="w-12 h-14 object-cover rounded-lg border border-slate-300 shrink-0" />` : ''}
+        <div class="text-emerald-800 font-black text-xs leading-snug space-y-0.5 min-w-0">
+          <div>✅ 사업자등록증 첨부 및 자동매핑 완료</div>
+          <div class="text-[11px] font-bold text-indigo-800 truncate">자동 분류 업종: ${bizInfo.label}</div>
+          ${parsed.detectedSummary ? `<div class="text-[10px] font-semibold text-slate-500 truncate">${parsed.detectedSummary}</div>` : ''}
+          <div class="text-[11px] font-semibold text-slate-600">인식된 내용을 확인하고 연락처를 직접 입력해 주세요.</div>
+        </div>
+      </div>
+    `;
+  }
+}
+
+export function handleBizLicenseUpload(event, prefix = 'sg') {
+  const file = event.target?.files?.[0];
   if (!file) return;
-  event.target.value = '';
 
   const statusEl = document.getElementById(`${prefix}-ocr-status`);
   if (statusEl) {
     statusEl.classList.remove('hidden');
-    statusEl.innerHTML = `<div class="flex items-center gap-2 text-brand-700 font-black"><i class="fa-solid fa-spinner fa-spin"></i> 사업자등록증 고대비 보정 및 문자(OCR) 정밀 인식 중...</div>`;
+    statusEl.innerHTML = `<div class="text-brand-700 font-black text-xs">🔄 사업자등록증 이미지 압축 및 OCR 분석 중...</div>`;
   }
 
   const reader = new FileReader();
   reader.onload = (e) => {
     const img = new Image();
     img.onload = async () => {
-      // 1. 보관용 경량 압축 이미지
-      const saveCanvas = document.createElement('canvas');
-      const maxW = 1100;
-      let w = img.width, h = img.height;
-      if (w > maxW) { h = Math.round((h * maxW) / w); w = maxW; }
-      saveCanvas.width = w; saveCanvas.height = h;
-      saveCanvas.getContext('2d').drawImage(img, 0, 0, w, h);
-      const compressedUrl = saveCanvas.toDataURL('image/jpeg', 0.78);
-      tempBizLicenseDataUrl = compressedUrl;
-
-      // 2. OCR 전용 고대비 전처리 이미지
-      const ocrImageUrl = createOcrPreprocessedUrl(img);
-
       try {
-        if (window.Tesseract) {
-          const result = await window.Tesseract.recognize(ocrImageUrl, 'kor+eng');
+        const canvas = document.createElement('canvas');
+        const maxW = 1200;
+        let w = img.width;
+        let h = img.height;
+        if (w > maxW) {
+          h = Math.round((h * maxW) / w);
+          w = maxW;
+        }
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        const compressedUrl = canvas.toDataURL('image/jpeg', 0.8);
+        tempBizLicenseDataUrl = compressedUrl;
+
+        if (window.Tesseract && typeof window.Tesseract.recognize === 'function') {
+          const result = await window.Tesseract.recognize(compressedUrl, 'kor+eng');
           const parsed = parseBizLicenseText(result?.data?.text || '');
           applyParsedBizLicenseToForm(prefix, parsed, compressedUrl);
-          showToast('📄 사업자등록증 정보가 정밀 매핑되었습니다! 내용을 확인해 주세요.', 'success');
+          showToast('📄 사업자등록증 OCR 자동매핑이 완료되었습니다. 연락처를 직접 입력해 주세요!', 'success');
         } else {
           applyParsedBizLicenseToForm(prefix, {}, compressedUrl);
-          showToast('📄 사업자등록증 사본이 압축 첨부되었습니다.', 'info');
+          showToast('📄 사업자등록증 이미지가 첨부되었습니다. 정보를 확인해 주세요.', 'info');
         }
       } catch (err) {
-        console.warn('OCR error:', err);
-        applyParsedBizLicenseToForm(prefix, {}, compressedUrl);
-        showToast('📄 이미지가 첨부되었습니다. 인식되지 않은 항목은 직접 입력해 주세요.', 'warning');
+        console.warn('Biz license OCR error:', err);
+        applyParsedBizLicenseToForm(prefix, {}, tempBizLicenseDataUrl);
+        showToast('이미지는 첨부되었으나 자동 인식에 실패했습니다. 직접 입력해 주세요.', 'warning');
       }
     };
     img.src = e.target.result;
   };
   reader.readAsDataURL(file);
+  event.target.value = '';
 }
 
 export function fillDemoBizLicenseOcr(prefix = 'sg') {
-  const demoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#fff"/><rect x="25" y="25" width="550" height="750" fill="none" stroke="#0f172a" stroke-width="3"/><text x="300" y="90" font-family="sans-serif" font-size="26" font-weight="bold" text-anchor="middle">사 업 자 등 록 증</text><text x="65" y="160" font-family="sans-serif" font-size="17">등록번호 : 314-28-77910</text><text x="65" y="205" font-family="sans-serif" font-size="17">상    호 : 바삭치킨 위례역점</text><text x="65" y="250" font-family="sans-serif" font-size="17">성    명 : 강민호</text><text x="65" y="295" font-family="sans-serif" font-size="16">소 재 지 : 경기도 성남시 수정구 위례순환로 42</text><text x="65" y="340" font-family="sans-serif" font-size="16">업    태 : 숙박 및 음식점업 (치킨전문점)</text></svg>`;
-  const demoUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(demoSvg);
-  const parsed = {
-    storeName: '바삭치킨 위례역점',
-    ownerName: '강민호',
-    bizNumber: '314-28-77910',
-    address: '경기도 성남시 수정구 위례순환로 42',
+  const demoParsed = {
+    storeName: '모닝브루 위례점',
+    ownerName: '김사장',
+    bizNumber: '312-45-67890',
+    address: '경기도 성남시 수정구 위례광장로 210, 102호',
     bizType: 'food'
   };
-  applyParsedBizLicenseToForm(prefix, parsed, demoUrl);
-  showToast('⚡ 샘플 사업자등록증 정보가 자동 매핑되었습니다!', 'success');
+  applyParsedBizLicenseToForm(prefix, demoParsed, null);
+  showToast('⚡ 샘플 사업자등록증 OCR 정보가 채워졌습니다. 연락처만 직접 입력해 주세요!', 'success');
 }
 
 // =========================================================================
-// 전용 가입 페이지 (사장님 카카오톡 간편가입 & 알바생 전용 시작 화면)
+// 신규 매장 초기 구독 객체 생성 헬퍼
 // =========================================================================
-export function openOnboardingPage(workerOnlyStore = null) {
+
+function buildInitialSubscriptionFromChoice(choice, ownerName, phone) {
+  const nowIso = new Date().toISOString();
+  if (choice === 'pro_trial') {
+    const exp = new Date();
+    exp.setDate(exp.getDate() + 30);
+    const expiresAt = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
+    return {
+      plan: 'pro',
+      expiresAt,
+      promoType: 'free',
+      promoValue: 100,
+      promoNote: '신규 개설 PRO 30일 무료체험',
+      pendingRequest: null,
+      updatedAt: nowIso
+    };
+  }
+  if (choice === 'pro' || choice === 'business') {
+    return {
+      plan: 'starter',
+      expiresAt: '',
+      promoType: 'none',
+      promoValue: 0,
+      promoNote: '',
+      pendingRequest: {
+        plan: choice,
+        months: 1,
+        depositor: ownerName || '사장님',
+        phone: phone || '',
+        memo: '매장 개설 시 구독 신청',
+        requestedAt: nowIso
+      },
+      updatedAt: nowIso
+    };
+  }
+  return {
+    plan: 'starter',
+    expiresAt: '',
+    promoType: 'none',
+    promoValue: 0,
+    promoNote: '',
+    pendingRequest: null,
+    updatedAt: nowIso
+  };
+}
+
+// =========================================================================
+// 전용 시작/로그인 페이지 (사장님 · 알바생 카카오 간편 로그인)
+// =========================================================================
+
+export function openOnboardingPage(options = null) {
   tempBizLicenseDataUrl = null;
+  pendingBossAuth = null;
   document.getElementById('ob-step-1')?.classList.remove('hidden');
+  document.getElementById('ob-boss-login-panel')?.classList.add('hidden');
   document.getElementById('ob-step-2')?.classList.add('hidden');
   const ocrBox = document.getElementById('ob-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
 
-  // 알바생 전용 기기/로그아웃 상태인지 판별
-  const savedWorkerInviteCode = localStorage.getItem(WORKER_DEVICE_INVITE_KEY);
-  const resolvedWorkerStore = workerOnlyStore || (savedWorkerInviteCode ? findStoreByInviteCode(savedWorkerInviteCode) : null);
-  const isWorkerOnly = Boolean(resolvedWorkerStore || savedWorkerInviteCode);
+  const isWorkerOnly = Boolean(
+    options === true ||
+    (options && typeof options === 'object' && options.workerOnly) ||
+    getInviteCodeFromUrl()
+  );
 
   const badgeEl = document.getElementById('ob-top-badge');
   const titleEl = document.getElementById('ob-main-title');
@@ -147,11 +463,11 @@ export function openOnboardingPage(workerOnlyStore = null) {
   const demoWrap = document.getElementById('ob-demo-wrap');
 
   if (isWorkerOnly) {
-    const storeName = resolvedWorkerStore?.storeGps?.name || '소속 근무지';
-    if (badgeEl) badgeEl.textContent = `🏪 ${storeName} · 알바생 전용`;
-    if (titleEl) titleEl.textContent = `${storeName} 알바체크`;
+    // 알바생 전용 로그인 화면: 특정 1개 매장에 고정하지 않고 카카오 로그인 후 내 근무 매장 선택
+    if (badgeEl) badgeEl.textContent = '🙋‍♂️ 알바생 전용 · 다중 근무지 지원';
+    if (titleEl) titleEl.textContent = '알바체크 PRO 알바생 로그인';
     if (descEl) {
-      descEl.innerHTML = `<strong>${storeName}</strong> 소속 알바생 전용 화면입니다.<br/>아래 버튼을 눌러 간편하게 로그인하고 출퇴근을 기록하세요.`;
+      descEl.innerHTML = `<strong>카카오톡 간편 로그인</strong>으로 본인 인증 후<br/>내가 근무 중인 매장을 선택해 출퇴근을 기록하세요.`;
     }
     if (bossBtn) {
       bossBtn.classList.add('hidden');
@@ -163,7 +479,7 @@ export function openOnboardingPage(workerOnlyStore = null) {
     }
     if (workerBtn) {
       workerBtn.className = 'w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2';
-      workerBtn.innerHTML = `<i class="fa-solid fa-comment text-lg"></i> ${storeName} 알바생 로그인 · 시작하기`;
+      workerBtn.innerHTML = `<i class="fa-solid fa-comment text-lg"></i> 카카오톡으로 알바생 간편 로그인`;
     }
     if (featureEl) {
       featureEl.innerHTML = `
@@ -176,7 +492,7 @@ export function openOnboardingPage(workerOnlyStore = null) {
     if (badgeEl) badgeEl.textContent = '2026 근로기준법 · 주휴수당 · 4대보험';
     if (titleEl) titleEl.textContent = '알바체크 PRO 시작하기';
     if (descEl) {
-      descEl.innerHTML = `복잡한 입력 없이 <strong>카카오톡 3초 간편 가입</strong>으로<br/>대시보드를 바로 이용하고, <strong>+매장생성</strong>에서 매장을 등록하세요.`;
+      descEl.innerHTML = `<strong>카카오톡 간편 로그인</strong>으로 본인 인증 후<br/>내가 운영하거나 근무하는 매장을 선택해 바로 이용하세요.`;
     }
     if (bossBtn) {
       bossBtn.classList.remove('hidden');
@@ -188,7 +504,7 @@ export function openOnboardingPage(workerOnlyStore = null) {
     }
     if (workerBtn) {
       workerBtn.className = 'w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2';
-      workerBtn.innerHTML = `🙋‍♂️ 알바생 초대링크로 시작하기`;
+      workerBtn.innerHTML = `🙋‍♂️ 알바생 카카오톡 간편 로그인`;
     }
     if (featureEl) {
       featureEl.innerHTML = `
@@ -210,110 +526,181 @@ export function closeOnboardingPage() {
   document.getElementById('onboarding-page')?.classList.add('hidden');
 }
 
-export function startBossKakaoSignup(switchMode) {
-  // 말 그대로 3초 간편 가입: 복잡한 사업자 정보 입력 없이 즉시 사장님 대시보드로 입장
+export function openBossLoginPanel() {
+  document.getElementById('ob-step-1')?.classList.add('hidden');
+  document.getElementById('ob-boss-login-panel')?.classList.remove('hidden');
+  document.getElementById('ob-boss-auth-step')?.classList.remove('hidden');
+  document.getElementById('ob-boss-stores-step')?.classList.add('hidden');
+
+  const nameInput = document.getElementById('ob-boss-login-name');
+  const phoneInput = document.getElementById('ob-boss-login-phone');
+  if (nameInput) nameInput.value = pendingBossAuth?.ownerName || state.uiState.bossProfile?.ownerName || '';
+  if (phoneInput) phoneInput.value = pendingBossAuth?.phone || state.uiState.bossProfile?.phone || '';
+}
+
+export function closeBossLoginPanel() {
+  document.getElementById('ob-boss-login-panel')?.classList.add('hidden');
+  document.getElementById('ob-step-1')?.classList.remove('hidden');
+}
+
+export function backToBossKakaoAuth() {
+  document.getElementById('ob-boss-stores-step')?.classList.add('hidden');
+  document.getElementById('ob-boss-auth-step')?.classList.remove('hidden');
+}
+
+function renderBossOwnedStoresStep() {
+  if (!pendingBossAuth) return;
+  const ownedStores = getBossOwnedStores(pendingBossAuth.ownerName, pendingBossAuth.phone);
+
+  const summaryEl = document.getElementById('ob-boss-auth-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `👔 ${pendingBossAuth.ownerName} 사장님 (${pendingBossAuth.phone}) 인증 완료`;
+  }
+
+  const listEl = document.getElementById('ob-boss-store-list');
+  if (listEl) {
+    if (ownedStores.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 text-center space-y-1">
+          <div class="text-xs font-black text-slate-700">등록된 운영 매장이 아직 없습니다.</div>
+          <div class="text-[11px] font-semibold text-slate-500">아래 버튼을 눌러 내 첫 매장을 간편하게 생성해 보세요!</div>
+        </div>
+      `;
+    } else {
+      listEl.innerHTML = ownedStores.map(st => `
+        <button type="button" onclick="loginAsBossStore('${st.id}')" class="w-full px-3.5 py-3 rounded-2xl border-2 border-slate-200 hover:border-brand-500 bg-white hover:bg-indigo-50/70 flex items-center justify-between text-left transition-all shadow-sm">
+          <div class="min-w-0">
+            <div class="text-sm font-black text-slate-900 truncate">🏪 ${st.storeGps?.name || st.id}</div>
+            <div class="text-[11px] font-bold text-slate-500 truncate">${st.storeGps?.address || '주소 미등록'} · 직원 ${(st.employees || []).length}명</div>
+          </div>
+          <span class="text-xs font-black text-brand-700 shrink-0 ml-2">운영 입장 →</span>
+        </button>
+      `).join('');
+    }
+  }
+
+  document.getElementById('ob-boss-auth-step')?.classList.add('hidden');
+  document.getElementById('ob-boss-stores-step')?.classList.remove('hidden');
+}
+
+export function submitBossKakaoAuth(e) {
+  e.preventDefault();
+  const nameEl = document.getElementById('ob-boss-login-name');
+  const phoneEl = document.getElementById('ob-boss-login-phone');
+  const ownerName = (nameEl?.value || '').trim();
+  const phone = formatKoreanPhone(phoneEl?.value || '');
+  if (phoneEl) phoneEl.value = phone;
+
+  if (!ownerName || normalizePhoneDigits(phone).length < 8) {
+    showToast('대표자 성명과 올바른 연락처 번호를 입력해 주세요.', 'warning');
+    return;
+  }
+
+  pendingBossAuth = { ownerName, phone };
+  renderBossOwnedStoresStep();
+  const ownedCount = getBossOwnedStores(ownerName, phone).length;
+  showToast(
+    ownedCount > 0
+      ? `💬 카카오 인증 완료! 운영 중인 매장 ${ownedCount}곳을 불러왔습니다.`
+      : `💬 카카오 인증 완료! 새 운영 매장을 생성해 시작해 보세요.`,
+    'success'
+  );
+}
+
+export function submitBossPhoneLogin(e) {
+  submitBossKakaoAuth(e);
+}
+
+export function startNewStoreFromBossLogin() {
+  if (pendingBossAuth) {
+    state.uiState.bossProfile = {
+      ownerName: pendingBossAuth.ownerName,
+      phone: pendingBossAuth.phone,
+      isDemo: false
+    };
+    try {
+      localStorage.setItem(BOSS_SESSION_KEY, JSON.stringify(state.uiState.bossProfile));
+    } catch (e) { /* ignore */ }
+  }
+  closeOnboardingPage();
+  openStoreInfoModal(true);
+}
+
+export function loginAsBossStore(storeId, switchMode) {
+  const target = state.rootData?.stores?.find(s => s.id === storeId);
+  if (!target) return;
+
+  const bossProfile = pendingBossAuth
+    ? { ownerName: pendingBossAuth.ownerName, phone: pendingBossAuth.phone, isDemo: false }
+    : (state.uiState.bossProfile || {
+        ownerName: target.storeGps?.ownerName || '사장님',
+        phone: target.storeGps?.ownerPhone || target.storeGps?.phone || '',
+        isDemo: false
+      });
+
+  // 본인 운영 매장 여부 검증
+  const allowed = getBossOwnedStores(bossProfile.ownerName, bossProfile.phone);
+  if (!bossProfile.isDemo && allowed.length > 0 && !allowed.some(s => s.id === target.id)) {
+    showToast('운영 권한이 없는 매장에는 접근할 수 없습니다.', 'error');
+    return;
+  }
+
   localStorage.setItem(ONBOARDED_KEY, '1');
   try {
     localStorage.removeItem(WORKER_SESSION_KEY);
     localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+    localStorage.setItem(BOSS_SESSION_KEY, JSON.stringify(bossProfile));
   } catch (e) { /* ignore */ }
 
+  state.uiState.bossProfile = bossProfile;
+  state.uiState.workerProfile = null;
+  state.rootData.activeStoreId = target.id;
   state.uiState.authRole = 'boss';
   syncCurrentStoreRef();
+  saveData();
   closeOnboardingPage();
   closeAuthGateModal();
   if (typeof switchMode === 'function') switchMode('boss');
-  showToast('💬 카카오톡 3초 간편 가입 완료! 대시보드를 확인하고 [+매장생성]으로 내 매장을 등록해 보세요.', 'success');
+  showToast(`👔 [${target.storeGps?.name}] 사장님 계정으로 로그인되었습니다.`, 'success');
+}
+
+export function startBossKakaoSignup() {
+  openBossLoginPanel();
 }
 
 export function backToOnboardingStep1() {
   document.getElementById('ob-step-2')?.classList.add('hidden');
+  document.getElementById('ob-boss-login-panel')?.classList.add('hidden');
   document.getElementById('ob-step-1')?.classList.remove('hidden');
-}
-
-function buildInitialSubscriptionFromChoice(choice, ownerName, phone) {
-  const nowIso = new Date().toISOString();
-  if (choice === 'pro_trial') {
-    const exp = new Date();
-    exp.setDate(exp.getDate() + 30);
-    const expiresAt = `${exp.getFullYear()}-${String(exp.getMonth() + 1).padStart(2, '0')}-${String(exp.getDate()).padStart(2, '0')}`;
-    return {
-      plan: 'pro',
-      expiresAt,
-      promoType: 'free',
-      promoValue: 100,
-      promoNote: '신규 가입 PRO 30일 무료체험',
-      pendingRequest: null,
-      updatedAt: nowIso
-    };
-  }
-  if (choice === 'pro' || choice === 'business') {
-    return {
-      plan: 'starter',
-      expiresAt: '',
-      promoType: 'none',
-      promoValue: 0,
-      promoNote: '',
-      pendingRequest: {
-        plan: choice,
-        months: 1,
-        depositor: ownerName,
-        phone,
-        memo: '신규 매장 개설 시 구독 신청',
-        requestedAt: nowIso
-      },
-      updatedAt: nowIso
-    };
-  }
-  return {
-    plan: 'starter',
-    expiresAt: '',
-    promoType: 'none',
-    promoValue: 0,
-    promoNote: '',
-    pendingRequest: null,
-    updatedAt: nowIso
-  };
 }
 
 export function submitOnboardingStoreCreate(e, switchMode) {
   e.preventDefault();
-  const ownerName = document.getElementById('ob-owner').value.trim();
   const phoneEl = document.getElementById('ob-phone');
-  const phoneErrEl = document.getElementById('ob-phone-error');
-  const phone = formatKoreanPhone(phoneEl ? phoneEl.value.trim() : '');
+  const phoneErr = document.getElementById('ob-phone-error');
+  const phone = formatKoreanPhone(phoneEl?.value || '');
   if (phoneEl) phoneEl.value = phone;
-  const phoneDigits = phone.replace(/\D/g, '');
 
-  // 휴대폰 번호 미입력 또는 형식 미달 시 입력 유도 안내
-  if (!phone || phoneDigits.length < 9) {
-    if (phoneErrEl) {
-      phoneErrEl.textContent = !phone
-        ? '⚠️ 휴대폰 번호를 입력해 주세요. (사업자등록증 미기재 항목)'
-        : '⚠️ 올바른 휴대폰 번호(숫자 9자리 이상)를 입력해 주세요.';
-      phoneErrEl.classList.remove('hidden');
-    }
+  if (normalizePhoneDigits(phone).length < 8) {
+    if (phoneErr) phoneErr.classList.remove('hidden');
     if (phoneEl) {
       phoneEl.classList.add('border-rose-500', 'bg-rose-50');
       phoneEl.focus();
-      phoneEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    showToast('📱 휴대폰 번호가 입력되지 않았습니다. 직접 입력 후 다시 눌러 주세요!', 'warning');
+    showToast('휴대폰 번호를 정확히 입력해 주세요.', 'warning');
     return;
   }
 
-  if (phoneErrEl) phoneErrEl.classList.add('hidden');
-  if (phoneEl) phoneEl.classList.remove('border-rose-500', 'bg-rose-50');
-
-  const storeName = document.getElementById('ob-store-name').value.trim();
+  const ownerName = document.getElementById('ob-owner')?.value.trim() || '사장님';
+  const storeName = document.getElementById('ob-store-name')?.value.trim() || '새 매장';
   const bizType = document.getElementById('ob-biz-type')?.value || 'food';
-  const bizNumber = document.getElementById('ob-bizno').value.trim();
-  const workplaceSize = document.getElementById('ob-size').value;
-  const address = document.getElementById('ob-address').value.trim();
+  const workplaceSize = document.getElementById('ob-size')?.value || 'under5';
+  const bizNumber = document.getElementById('ob-bizno')?.value.trim() || '';
+  const address = document.getElementById('ob-address')?.value.trim() || '';
   const planChoice = document.getElementById('ob-plan')?.value || 'pro_trial';
+
   const randCode = 'SHOP-' + Math.floor(1000 + Math.random() * 9000);
   const newStoreId = 'store-' + Date.now();
-
   const initialSub = buildInitialSubscriptionFromChoice(planChoice, ownerName, phone);
 
   state.rootData.stores.push({
@@ -324,6 +711,7 @@ export function submitOnboardingStoreCreate(e, switchMode) {
       name: storeName,
       bizType,
       ownerName,
+      ownerPhone: phone,
       bizNumber,
       phone,
       address,
@@ -338,39 +726,112 @@ export function submitOnboardingStoreCreate(e, switchMode) {
     activeShifts: {}
   });
 
-  state.rootData.activeStoreId = newStoreId;
+  const bossProfile = { ownerName, phone, isDemo: false };
+  state.uiState.bossProfile = bossProfile;
+  state.uiState.workerProfile = null;
   state.uiState.authRole = 'boss';
+  state.rootData.activeStoreId = newStoreId;
+
+  localStorage.setItem(ONBOARDED_KEY, '1');
+  try {
+    localStorage.removeItem(WORKER_SESSION_KEY);
+    localStorage.setItem(BOSS_SESSION_KEY, JSON.stringify(bossProfile));
+  } catch (err) { /* ignore */ }
+
   syncCurrentStoreRef();
   saveData();
-  localStorage.setItem(ONBOARDED_KEY, '1');
   closeOnboardingPage();
   if (typeof switchMode === 'function') switchMode('boss');
+  showToast(`🎉 [${storeName}] 매장이 개설되었습니다! (초대코드: ${randCode})`, 'success');
+}
 
-  const subMsg = planChoice === 'pro_trial'
-    ? 'PRO 30일 무료체험이 즉시 적용되었습니다!'
-    : (planChoice === 'pro' || planChoice === 'business')
-      ? `${planChoice.toUpperCase()} 구독 신청이 접수되었습니다. 관리자 승인 후 적용됩니다.`
-      : '이제 카톡 초대링크로 알바생을 초대하세요.';
-  showToast(`🎉 [${storeName}] 매장 생성 완료! ${subMsg}`, 'success');
+export function enterDemoAsBoss(switchMode) {
+  const demoProfile = { ownerName: '김사장', phone: '031-752-8890', isDemo: true };
+  localStorage.setItem(ONBOARDED_KEY, '1');
+  try {
+    localStorage.removeItem(WORKER_SESSION_KEY);
+    localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+    localStorage.setItem(BOSS_SESSION_KEY, JSON.stringify(demoProfile));
+  } catch (e) { /* ignore */ }
+  state.uiState.bossProfile = demoProfile;
+  state.uiState.workerProfile = null;
+  state.uiState.authRole = 'boss';
+  state.rootData.activeStoreId = state.rootData?.stores?.[0]?.id || 'store-1';
+  syncCurrentStoreRef();
+  closeOnboardingPage();
+  if (typeof switchMode === 'function') switchMode('boss');
+  showToast('👀 샘플 매장(케어카페 성남점) 체험 모드로 입장했습니다.', 'info');
+}
+
+export function shouldShowOnboardingOnBoot() {
+  return !localStorage.getItem(ONBOARDED_KEY);
+}
+
+let lastLogoutAt = 0;
+
+export function logoutUser() {
+  const now = Date.now();
+  if (now - lastLogoutAt < 500) return;
+  lastLogoutAt = now;
+
+  // 로그아웃 직전 역할이 알바생이었는지 기억해 알바생 전용 로그인 화면 유지 (특정 매장 고정 X)
+  const wasWorker = state.uiState.authRole === 'worker';
+
+  try {
+    localStorage.removeItem(ONBOARDED_KEY);
+    localStorage.removeItem(WORKER_SESSION_KEY);
+    localStorage.removeItem(BOSS_SESSION_KEY);
+    localStorage.removeItem(WORKER_DEVICE_INVITE_KEY);
+  } catch (e) {
+    console.warn('localStorage remove error:', e);
+  }
+
+  pendingBossAuth = null;
+  pendingWorkerAuth = null;
+  pendingInviteTargetStoreId = null;
+  state.uiState.bossProfile = null;
+  state.uiState.workerProfile = null;
+
+  closeAuthGateModal();
+  closeMobileMoreDrawer();
+  closeBossSignupWizard();
+  document.getElementById('invite-signup-modal')?.classList.add('hidden');
+  document.getElementById('store-gps-modal')?.classList.add('hidden');
+  closeBossSubRequestModal();
+  closePlanGuideModal();
+  document.getElementById('worker-blocked-screen')?.classList.add('hidden');
+  document.getElementById('admin-inspect-banner')?.classList.add('hidden');
+
+  if (window.history?.replaceState && window.location.search) {
+    window.history.replaceState({}, document.title, window.location.pathname);
+  }
+
+  state.uiState.authRole = 'guest';
+  openOnboardingPage({ workerOnly: wasWorker });
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  showToast('🚪 로그아웃되었습니다. 다시 로그인해 주세요.', 'info');
 }
 
 // =========================================================================
-// 사장님 대시보드 구독 신청 · 업그레이드 모달
+// 사장님 구독 신청 및 요금제·서비스 비교 모달
 // =========================================================================
+
 export function openBossSubRequestModal() {
   if (!state.appData) return;
-  const sub = state.appData.subscription || {};
-  const pending = sub.pendingRequest;
+  const sub = getStoreSubscription(state.appData);
   const g = state.appData.storeGps || {};
 
   const noticeEl = document.getElementById('bsr-pending-notice');
   if (noticeEl) {
-    if (pending) {
+    if (sub.pendingRequest) {
+      const req = sub.pendingRequest;
       noticeEl.classList.remove('hidden');
       noticeEl.innerHTML = `
-        <div>⏳ 현재 <strong>${String(pending.plan || '').toUpperCase()} (${pending.months || 1}개월)</strong> 구독 신청이 관리자 승인 대기 중입니다.</div>
-        <div class="text-[11px] text-amber-800">입금자명: ${pending.depositor || '-'} · 메모: ${pending.memo || '없음'}</div>
-        <button type="button" onclick="cancelBossSubRequest()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-rose-50 border border-amber-300 text-rose-700 text-[11px] font-black">신청 취소하기</button>
+        <div class="flex items-center justify-between gap-2">
+          <span>⏳ <strong>${String(req.plan || '').toUpperCase()} (${req.months || 1}개월)</strong> 신청 검토 중</span>
+          <button type="button" onclick="cancelBossSubRequest()" class="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-black">신청 취소</button>
+        </div>
+        <div class="text-[11px] text-amber-900">입금자: ${req.depositor || '-'} · 연락처: ${req.phone || '-'}</div>
       `;
     } else {
       noticeEl.classList.add('hidden');
@@ -378,11 +839,17 @@ export function openBossSubRequestModal() {
     }
   }
 
-  document.getElementById('bsr-plan').value = pending?.plan || (sub.plan === 'pro' ? 'business' : 'pro');
-  document.getElementById('bsr-months').value = String(pending?.months || 1);
-  document.getElementById('bsr-depositor').value = pending?.depositor || g.ownerName || '';
-  document.getElementById('bsr-phone').value = pending?.phone || g.phone || '';
-  document.getElementById('bsr-memo').value = pending?.memo || '';
+  const planEl = document.getElementById('bsr-plan');
+  const monthsEl = document.getElementById('bsr-months');
+  const depEl = document.getElementById('bsr-depositor');
+  const phoneEl = document.getElementById('bsr-phone');
+  const memoEl = document.getElementById('bsr-memo');
+
+  if (planEl) planEl.value = sub.pendingRequest?.plan || (sub.plan === 'business' ? 'business' : 'pro');
+  if (monthsEl) monthsEl.value = String(sub.pendingRequest?.months || 1);
+  if (depEl) depEl.value = sub.pendingRequest?.depositor || g.ownerName || '';
+  if (phoneEl) phoneEl.value = sub.pendingRequest?.phone || g.ownerPhone || g.phone || '';
+  if (memoEl) memoEl.value = sub.pendingRequest?.memo || '';
 
   updateBossSubRequestPreview();
   document.getElementById('boss-sub-request-modal')?.classList.remove('hidden');
@@ -405,15 +872,20 @@ export function updateBossSubRequestPreview() {
 
   if (plan === 'starter') {
     box.innerHTML = `
-      <div class="font-black text-amber-300">Starter 무료 플랜 전환 신청</div>
-      <div class="text-slate-300">관리자 확인 후 무료 플랜으로 전환됩니다. (추가 결제 없음)</div>
+      <div class="font-black text-emerald-300">Starter 무료 플랜 전환 신청</div>
+      <div class="text-slate-300">관리자 승인 즉시 월 0원 무료 플랜으로 전환됩니다.</div>
     `;
   } else {
     box.innerHTML = `
-      <div class="flex justify-between"><span class="text-slate-400">선택 플랜</span><span class="font-black text-white">${plan.toUpperCase()} (${unitPrice.toLocaleString()}원/월)</span></div>
-      <div class="flex justify-between"><span class="text-slate-400">이용 기간</span><span class="font-black text-white">${months}개월</span></div>
-      <div class="pt-1.5 border-t border-slate-700 flex justify-between text-sm"><span class="font-black">예상 결제 금액</span><span class="font-black text-amber-300 tabular-nums">${totalPrice.toLocaleString()}원</span></div>
-      <div class="text-[10px] text-slate-400 pt-1">신청 후 총괄 관리자 승인 시 즉시 플랜과 만료일이 반영됩니다.</div>
+      <div class="flex items-center justify-between">
+        <span class="text-slate-400 font-bold">신청 플랜 · 기간</span>
+        <span class="font-black text-white">${plan.toUpperCase()} · ${months}개월</span>
+      </div>
+      <div class="flex items-center justify-between pt-1 border-t border-slate-700">
+        <span class="font-black text-amber-300">예상 결제 금액</span>
+        <span class="text-base font-black text-emerald-400 tabular-nums">${fmtWon(totalPrice)}</span>
+      </div>
+      <div class="text-[11px] text-slate-400">신청 접수 후 관리자 확인 시 즉시 등급 및 만료일이 반영됩니다.</div>
     `;
   }
 }
@@ -421,20 +893,13 @@ export function updateBossSubRequestPreview() {
 export function submitBossSubRequest(e, renderAll) {
   e.preventDefault();
   if (!state.appData) return;
-  const plan = document.getElementById('bsr-plan').value || 'pro';
-  const months = plan === 'starter' ? 0 : (Number(document.getElementById('bsr-months').value) || 1);
-  const depositor = document.getElementById('bsr-depositor').value.trim();
-  const phone = document.getElementById('bsr-phone').value.trim();
-  const memo = document.getElementById('bsr-memo').value.trim();
+  const plan = document.getElementById('bsr-plan')?.value || 'pro';
+  const months = plan === 'starter' ? 0 : (Number(document.getElementById('bsr-months')?.value) || 1);
+  const depositor = document.getElementById('bsr-depositor')?.value.trim() || '';
+  const phone = formatKoreanPhone(document.getElementById('bsr-phone')?.value || '');
+  const memo = document.getElementById('bsr-memo')?.value.trim() || '';
 
-  const curSub = state.appData.subscription || {
-    plan: 'starter',
-    expiresAt: '',
-    promoType: 'none',
-    promoValue: 0,
-    promoNote: ''
-  };
-
+  const curSub = getStoreSubscription(state.appData);
   state.appData.subscription = {
     ...curSub,
     pendingRequest: {
@@ -451,31 +916,28 @@ export function submitBossSubRequest(e, renderAll) {
   saveData();
   closeBossSubRequestModal();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`📩 [${plan.toUpperCase()}] 구독 신청이 접수되었습니다! 관리자 승인 후 자동 적용됩니다.`, 'success');
+  showToast(`📩 [${plan.toUpperCase()}] 구독 신청이 접수되었습니다!`, 'success');
 }
 
 export function cancelBossSubRequest(renderAll) {
-  if (!state.appData?.subscription) return;
-  state.appData.subscription.pendingRequest = null;
-  state.appData.subscription.updatedAt = new Date().toISOString();
+  if (!state.appData) return;
+  const curSub = getStoreSubscription(state.appData);
+  state.appData.subscription = {
+    ...curSub,
+    pendingRequest: null,
+    updatedAt: new Date().toISOString()
+  };
   saveData();
   closeBossSubRequestModal();
   if (typeof renderAll === 'function') renderAll();
   showToast('구독 신청이 취소되었습니다.', 'info');
 }
 
-// =========================================================================
-// 구독 모델별 서비스 안내 · 요금제 비교 모달
-// =========================================================================
-let planGuideContext = 'onboarding'; // 'onboarding' | 'store_create' | 'request'
-
-export function openPlanGuideModal(context = 'onboarding') {
+export function openPlanGuideModal(context = 'store_create') {
   planGuideContext = context;
   const trialBtn = document.getElementById('btn-guide-pro-trial');
   if (trialBtn) {
-    // 대시보드 구독 변경 창에서는 30일 무료체험 버튼 숨기고, 신규 매장 생성/가입 시에는 노출
-    const allowTrial = context === 'onboarding' || context === 'store_create';
-    trialBtn.classList.toggle('hidden', !allowTrial);
+    trialBtn.classList.toggle('hidden', context === 'request');
   }
   document.getElementById('plan-guide-modal')?.classList.remove('hidden');
 }
@@ -484,91 +946,31 @@ export function closePlanGuideModal() {
   document.getElementById('plan-guide-modal')?.classList.add('hidden');
 }
 
-export function selectPlanFromGuide(planCode) {
-  const labels = {
-    starter: 'Starter 무료 플랜',
-    pro_trial: 'PRO 플랜 30일 무료체험',
-    pro: 'PRO 플랜 (월 9,900원)',
-    business: 'Business 플랜 (월 24,900원)'
-  };
-
+export function selectPlanFromGuide(planChoice) {
   if (planGuideContext === 'onboarding') {
-    const obPlanEl = document.getElementById('ob-plan');
-    if (obPlanEl) obPlanEl.value = planCode;
-  } else if (planGuideContext === 'store_create') {
-    const sgPlanEl = document.getElementById('sg-plan');
-    if (sgPlanEl) sgPlanEl.value = planCode;
+    const sel = document.getElementById('ob-plan');
+    if (sel) sel.value = planChoice;
+  } else if (planGuideContext === 'request') {
+    const sel = document.getElementById('bsr-plan');
+    if (sel) sel.value = planChoice === 'pro_trial' ? 'pro' : planChoice;
+    updateBossSubRequestPreview();
   } else {
-    const bsrPlanEl = document.getElementById('bsr-plan');
-    if (bsrPlanEl) {
-      bsrPlanEl.value = planCode === 'pro_trial' ? 'pro' : planCode;
-      updateBossSubRequestPreview();
-    }
+    const sel = document.getElementById('sg-plan');
+    if (sel) sel.value = planChoice;
   }
-
   closePlanGuideModal();
-  showToast(`✅ [${labels[planCode] || planCode}]이(가) 선택되었습니다.`, 'success');
-}
-
-export function enterDemoAsBoss(switchMode) {
-  localStorage.setItem(ONBOARDED_KEY, '1');
-  state.uiState.authRole = 'boss';
-  syncCurrentStoreRef();
-  closeOnboardingPage();
-  if (typeof switchMode === 'function') switchMode('boss');
-  showToast('👀 샘플 매장(케어카페 성남점) 체험 모드로 입장했습니다.', 'info');
-}
-
-export function shouldShowOnboardingOnBoot() {
-  return !localStorage.getItem(ONBOARDED_KEY);
-}
-
-let lastLogoutAt = 0;
-
-export function logoutUser() {
-  const now = Date.now();
-  if (now - lastLogoutAt < 500) return;
-  lastLogoutAt = now;
-
-  // 로그아웃 직전 역할이 알바생이었는지 기억해 사장님 가입 화면 노출 방지
-  const wasWorker = state.uiState.authRole === 'worker';
-  const lastWorkerStore = wasWorker ? state.appData : null;
-  if (wasWorker && lastWorkerStore?.inviteCode) {
-    try {
-      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, lastWorkerStore.inviteCode);
-    } catch (e) { /* ignore */ }
-  }
-
-  try {
-    localStorage.removeItem(ONBOARDED_KEY);
-    localStorage.removeItem(WORKER_SESSION_KEY);
-  } catch (e) {
-    console.warn('localStorage remove error:', e);
-  }
-  closeAuthGateModal();
-  closeMobileMoreDrawer();
-  closeBossSignupWizard();
-  closeInviteSignupModal();
-  closeStoreInfoModal();
-  closeBossSubRequestModal();
-  closePlanGuideModal();
-  document.getElementById('worker-blocked-screen')?.classList.add('hidden');
-  document.getElementById('admin-inspect-banner')?.classList.add('hidden');
-
-  if (window.location.search && window.history?.replaceState) {
-    window.history.replaceState({}, document.title, window.location.pathname);
-  }
-
-  state.uiState.authRole = 'guest';
-  openOnboardingPage(lastWorkerStore);
-  window.scrollTo({ top: 0, behavior: 'instant' });
-  showToast('🚪 로그아웃되었습니다. 다시 로그인해 주세요.', 'info');
+  showToast('✅ 선택한 요금제가 적용되었습니다.', 'success');
 }
 
 // =========================================================================
-// 모바일 전체메뉴 & 계정전환 게이트 모달
+// 모바일 전체메뉴 & 사장님 계정전환 게이트 모달
 // =========================================================================
+
 export function openMobileMoreDrawer() {
+  // 사장님 모드가 아닐 때(알바생 로그인·알바뷰)는 사장님 전체메뉴 드로어 열림 차단
+  if (!(state.uiState.authRole === 'boss' && state.uiState.mode === 'boss')) {
+    return;
+  }
   if (state.appData) {
     const sub = document.getElementById('drawer-store-subtitle');
     if (sub) sub.textContent = `${state.appData.storeGps.name} · 초대코드 ${state.appData.inviteCode}`;
@@ -584,30 +986,34 @@ export function openAuthGateModal() {
   const listEl = document.getElementById('auth-worker-list');
   if (!listEl || !state.rootData) return;
 
+  // 사장님 본인이 운영하는 매장 소속 직원만 표시 (운영하지 않는 타 매장 비노출)
+  const ownedStores = getBossOwnedStores();
+  const visibleStores = ownedStores.length > 0 ? ownedStores : (state.appData ? [state.appData] : []);
+
   let html = '';
-  state.rootData.stores.forEach(store => {
+  visibleStores.forEach(store => {
     html += `<div class="text-[11px] font-black text-brand-700 pt-1">🏪 ${store.storeGps.name} (코드: ${store.inviteCode})</div>`;
-    html += store.employees.map(emp => {
+    html += (store.employees || []).map(emp => {
       const col = getEmpColor(emp);
       const disp = getEmpDisplayInfo(emp, store.employees);
       const isCurrent = state.uiState.authRole === 'worker' && state.uiState.authStoreId === store.id && state.uiState.authWorkerId === emp.id;
       const isBlocked = Boolean(emp.accessBlocked);
       return `
-        <button onclick="loginAsWorker('${store.id}', ${emp.id})" class="w-full p-2.5 rounded-2xl border-2 ${isCurrent ? 'border-emerald-600 bg-emerald-50' : isBlocked ? 'border-rose-200 bg-rose-50/40' : 'border-slate-200 hover:border-brand-400 bg-white'} text-left transition-all flex items-center justify-between">
+        <button onclick="loginAsWorker('${store.id}', ${emp.id})" class="w-full p-2.5 rounded-2xl border-2 ${isCurrent ? 'border-emerald-600 bg-emerald-50' : isBlocked ? 'border-slate-200 bg-slate-50' : 'border-slate-200 hover:border-brand-400 bg-white'} text-left transition-all flex items-center justify-between">
           <div class="flex items-center gap-2.5">
             <div class="w-8 h-8 rounded-xl ${col.bg} ${col.text} font-black text-xs flex items-center justify-center border ${col.border} shrink-0">${disp.avatarText}</div>
             <div>
               <div class="font-black text-slate-900 text-xs">${disp.uniqueName} <span class="text-[11px] font-bold text-slate-500">(${emp.role})</span></div>
-              <div class="text-[10px] font-semibold ${isBlocked ? 'text-rose-600' : 'text-slate-500'}">${store.storeGps.name} ${isBlocked ? '· 🚫 접속차단(퇴사)' : '소속'}</div>
+              <div class="text-[10px] font-semibold text-slate-500">${store.storeGps.name} ${isBlocked ? '· 근무 종료' : '소속'}</div>
             </div>
           </div>
-          <span class="text-xs font-extrabold ${isBlocked ? 'text-rose-600' : isCurrent ? 'text-emerald-700' : 'text-brand-600'}">${isBlocked ? '차단됨' : isCurrent ? '접속중' : '로그인 →'}</span>
+          <span class="text-xs font-extrabold ${isBlocked ? 'text-slate-500' : isCurrent ? 'text-emerald-700' : 'text-brand-600'}">${isBlocked ? '근무종료' : isCurrent ? '접속중' : '로그인 →'}</span>
         </button>
       `;
     }).join('');
   });
 
-  listEl.innerHTML = html;
+  listEl.innerHTML = html || `<div class="py-4 text-center text-xs font-bold text-slate-400">등록된 직원이 없습니다.</div>`;
   document.getElementById('auth-gate-modal')?.classList.remove('hidden');
 }
 
@@ -631,16 +1037,27 @@ export function loginAsBoss(switchMode) {
 
 export function loginAsWorker(storeId, empId, switchMode) {
   const targetStore = state.rootData.stores.find(s => s.id === storeId);
-  const emp = targetStore?.employees.find(e => e.id === empId);
+  const emp = targetStore?.employees.find(e => Number(e.id) === Number(empId));
   if (!targetStore || !emp) return;
+
+  const workerProfile = {
+    name: pendingWorkerAuth?.name || emp.name,
+    phone: pendingWorkerAuth?.phone || emp.phone || ''
+  };
 
   localStorage.setItem(ONBOARDED_KEY, '1');
   try {
-    if (targetStore.inviteCode) {
-      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, targetStore.inviteCode);
-    }
-    localStorage.setItem(WORKER_SESSION_KEY, JSON.stringify({ storeId: targetStore.id, empId: emp.id }));
+    localStorage.removeItem(BOSS_SESSION_KEY);
+    localStorage.setItem(WORKER_SESSION_KEY, JSON.stringify({
+      storeId: targetStore.id,
+      empId: emp.id,
+      name: workerProfile.name,
+      phone: workerProfile.phone
+    }));
   } catch (e) { /* ignore */ }
+
+  state.uiState.bossProfile = null;
+  state.uiState.workerProfile = workerProfile;
   state.uiState.authRole = 'worker';
   state.uiState.authStoreId = targetStore.id;
   state.uiState.authWorkerId = emp.id;
@@ -648,17 +1065,33 @@ export function loginAsWorker(storeId, empId, switchMode) {
   syncCurrentStoreRef();
   closeAuthGateModal();
   closeOnboardingPage();
+  document.getElementById('invite-signup-modal')?.classList.add('hidden');
   if (typeof switchMode === 'function') switchMode('worker');
   if (emp.accessBlocked) {
-    showToast(`🚫 [${targetStore.storeGps.name}] 매장은 퇴사 처리되어 접속이 차단되었습니다.`, 'warning');
+    showToast(`💐 [${targetStore.storeGps.name}] 근무가 종료된 매장입니다. 그동안 수고 많으셨습니다.`, 'info');
   } else {
     showToast(`🙋‍♂️ [${targetStore.storeGps.name}] ${emp.name}님 전용 화면입니다.`, 'success');
   }
 }
 
+/**
+ * 2개 이상 매장에서 근무하는 알바생의 근무 매장 즉시 전환
+ */
+export function switchWorkerEmployedStore(storeId, switchMode) {
+  if (state.uiState.authRole !== 'worker') return;
+  const employed = getWorkerEmployedStores();
+  const target = employed.find(item => item.store.id === storeId);
+  if (!target) {
+    showToast('근무 중인 매장이 아니어서 전환할 수 없습니다.', 'warning');
+    return;
+  }
+  loginAsWorker(target.store.id, target.emp.id, switchMode);
+}
+
 // =========================================================================
 // 사장님 회원가입 위자드 (매장 생성 모달로 통합 연결)
 // =========================================================================
+
 export function openBossSignupWizard() {
   closeAuthGateModal();
   openStoreInfoModal(true);
@@ -674,9 +1107,8 @@ export function submitBossSignupAndCreateStore(e, switchMode) {
 }
 
 // =========================================================================
-// 알바생 카카오 초대링크 가입 & 초대 공유 & 내 매장 정보
+// 알바생 카카오 간편 로그인 · 내 근무 매장 선택 · 초대 합류 모달
 // =========================================================================
-let lockedInviteStoreId = null;
 
 export function getInviteCodeFromUrl() {
   try {
@@ -698,125 +1130,207 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
   closeAuthGateModal();
   closeOnboardingPage();
 
-  const savedCode = localStorage.getItem(WORKER_DEVICE_INVITE_KEY);
-  const urlCode = inviteCodeOverride || getInviteCodeFromUrl() || savedCode;
+  const urlCode = inviteCodeOverride || getInviteCodeFromUrl();
   const matchedStore = findStoreByInviteCode(urlCode);
-  const sel = document.getElementById('inv-store-select');
-  const selectWrap = document.getElementById('inv-store-select-wrap');
-  const lockedBox = document.getElementById('inv-locked-store-box');
-  const closeBtn = document.getElementById('btn-close-invite-modal');
-  const cancelBtn = document.getElementById('btn-cancel-invite-modal');
+  pendingInviteTargetStoreId = matchedStore ? matchedStore.id : null;
 
-  if (matchedStore) {
-    try {
-      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, matchedStore.inviteCode);
-    } catch (e) { /* ignore */ }
-    // 초대코드로 접속한 경우: 해당 매장 1곳만 고정 표시하고 다른 매장 선택·닫기 차단
-    lockedInviteStoreId = matchedStore.id;
-    if (sel) {
-      sel.innerHTML = `<option value="${matchedStore.id}">[${matchedStore.inviteCode}] ${matchedStore.storeGps.name}</option>`;
-      sel.value = matchedStore.id;
+  // 초대링크(?store=코드) 접속 시 상단 배너 표시 (타 매장 목록 비노출)
+  const banner = document.getElementById('inv-url-invite-banner');
+  if (banner) {
+    if (matchedStore) {
+      banner.classList.remove('hidden');
+      document.getElementById('inv-url-code-badge').textContent = matchedStore.inviteCode;
+      document.getElementById('inv-url-store-name').textContent = matchedStore.storeGps?.name || matchedStore.id;
+    } else if (urlCode) {
+      banner.classList.remove('hidden');
+      document.getElementById('inv-url-code-badge').textContent = urlCode;
+      document.getElementById('inv-url-store-name').textContent = '초대 매장 정보를 불러오는 중...';
+    } else {
+      banner.classList.add('hidden');
     }
-    selectWrap?.classList.add('hidden');
-    if (lockedBox) {
-      lockedBox.classList.remove('hidden');
-      document.getElementById('inv-locked-code-badge').textContent = matchedStore.inviteCode;
-      document.getElementById('inv-locked-store-name').textContent = matchedStore.storeGps.name;
-    }
-    closeBtn?.classList.add('hidden');
-    cancelBtn?.classList.add('hidden');
-  } else if (urlCode) {
-    // 초대코드가 있는데 아직 클라우드에서 매장 정보를 동기화 중인 경우 타 매장 노출 차단
-    lockedInviteStoreId = '__PENDING_SYNC__';
-    selectWrap?.classList.add('hidden');
-    if (lockedBox) {
-      lockedBox.classList.remove('hidden');
-      document.getElementById('inv-locked-code-badge').textContent = urlCode;
-      document.getElementById('inv-locked-store-name').textContent = '초대 매장 정보를 불러오는 중...';
-    }
-    closeBtn?.classList.add('hidden');
-    cancelBtn?.classList.add('hidden');
-  } else {
-    lockedInviteStoreId = null;
-    if (sel) {
-      sel.innerHTML = state.rootData.stores.map(s => `<option value="${s.id}">[${s.inviteCode}] ${s.storeGps.name}</option>`).join('');
-      sel.value = state.appData?.id || state.rootData.stores[0]?.id || '';
-    }
-    selectWrap?.classList.remove('hidden');
-    lockedBox?.classList.add('hidden');
-    closeBtn?.classList.remove('hidden');
-    cancelBtn?.classList.remove('hidden');
   }
 
-  const fields = ['inv-name', 'inv-phone', 'inv-bank', 'inv-account'];
-  fields.forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
-  });
-  updateInviteStoreCard();
+  // 항상 STEP 1(카카오 간편 로그인)부터 시작
+  document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
+  document.getElementById('inv-step-store-select')?.classList.add('hidden');
+
+  const nameEl = document.getElementById('inv-auth-name');
+  const phoneEl = document.getElementById('inv-auth-phone');
+  if (nameEl) nameEl.value = pendingWorkerAuth?.name || state.uiState.workerProfile?.name || '';
+  if (phoneEl) phoneEl.value = pendingWorkerAuth?.phone || state.uiState.workerProfile?.phone || '';
+
+  const bankEl = document.getElementById('inv-bank');
+  const accEl = document.getElementById('inv-account');
+  const manualCodeEl = document.getElementById('inv-manual-code-input');
+  if (bankEl) bankEl.value = '';
+  if (accEl) accEl.value = '';
+  if (manualCodeEl) manualCodeEl.value = '';
+
   document.getElementById('invite-signup-modal')?.classList.remove('hidden');
 }
 
 export function closeInviteSignupModal() {
-  if (lockedInviteStoreId) return;
   document.getElementById('invite-signup-modal')?.classList.add('hidden');
+  if (state.uiState.authRole === 'guest') {
+    openOnboardingPage({ workerOnly: Boolean(getInviteCodeFromUrl()) });
+  }
 }
 
-export function updateInviteStoreCard() {
-  const sel = document.getElementById('inv-store-select');
-  const preview = document.getElementById('inv-store-preview');
-  const targetId = lockedInviteStoreId || sel?.value;
-  if (!preview || !targetId) return;
-  const st = state.rootData.stores.find(s => s.id === targetId);
-  if (!st) return;
-  preview.innerHTML = `
-    <div>• 사업장명: <strong class="text-slate-900">${st.storeGps.name}</strong> (대표: ${st.storeGps.ownerName || '사장님'})</div>
-    <div>• 근무지 주소: ${st.storeGps.address || '-'}</div>
-    <div>• GPS 출퇴근 허용 반경: ${st.storeGps.radius}m</div>
-  `;
+export function backToWorkerKakaoAuth() {
+  document.getElementById('inv-step-store-select')?.classList.add('hidden');
+  document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
+}
 
-  // 해당 매장에 이미 등록된 알바생 바로 로그인 목록 갱신
-  const existingWrap = document.getElementById('inv-existing-workers-wrap');
-  const existingList = document.getElementById('inv-existing-workers-list');
-  const workers = st.employees || [];
-  if (existingWrap && existingList) {
-    if (workers.length === 0) {
-      existingWrap.classList.add('hidden');
-      existingList.innerHTML = '';
+function renderWorkerEmployedStoresStep() {
+  if (!pendingWorkerAuth) return;
+
+  const summaryEl = document.getElementById('inv-worker-auth-summary');
+  if (summaryEl) {
+    summaryEl.textContent = `🙋‍♂️ ${pendingWorkerAuth.name}님 (${pendingWorkerAuth.phone}) 인증 완료`;
+  }
+
+  // 본인이 실제 근무 중인 매장 목록만 필터링
+  const employedList = getWorkerEmployedStores(pendingWorkerAuth.name, pendingWorkerAuth.phone);
+  const listEl = document.getElementById('inv-my-stores-list');
+
+  if (listEl) {
+    if (employedList.length === 0) {
+      listEl.innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 text-center space-y-1">
+          <div class="text-xs font-black text-slate-700">현재 근무 등록된 매장이 없습니다.</div>
+          <div class="text-[11px] font-semibold text-slate-500">초대링크로 합류하거나 아래에 매장 초대코드를 입력해 주세요.</div>
+        </div>
+      `;
     } else {
-      existingWrap.classList.remove('hidden');
-      existingList.innerHTML = workers.map(emp => {
+      listEl.innerHTML = employedList.map(({ store, emp }) => {
         const isBlocked = Boolean(emp.accessBlocked);
         return `
-          <button type="button" onclick="loginAsWorker('${st.id}', ${emp.id})" class="w-full px-3 py-2 rounded-xl border ${isBlocked ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 hover:border-brand-500 bg-slate-50 hover:bg-indigo-50'} flex items-center justify-between text-left transition-colors">
-            <div>
-              <span class="text-xs font-black text-slate-900">${emp.name}</span>
-              <span class="text-[11px] font-bold text-slate-500 ml-1">${emp.role || ''}</span>
+          <button type="button" onclick="loginAsWorker('${store.id}', ${emp.id})" class="w-full px-3.5 py-3 rounded-2xl border-2 ${isBlocked ? 'border-slate-200 bg-slate-50' : 'border-emerald-200 hover:border-emerald-500 bg-white hover:bg-emerald-50/50'} flex items-center justify-between text-left transition-all shadow-sm">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="text-sm font-black text-slate-900 truncate">🏪 ${store.storeGps?.name || store.id}</span>
+                ${isBlocked ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[10px] font-black shrink-0">근무종료</span>` : ''}
+              </div>
+              <div class="text-[11px] font-bold text-slate-500 truncate">${emp.role || '스태프'} · 계약 ${emp.scheduledStart || '17:00'}~${emp.scheduledEnd || '22:00'}</div>
             </div>
-            <span class="text-[11px] font-black ${isBlocked ? 'text-rose-600' : 'text-brand-700'}">${isBlocked ? '차단됨' : '바로 로그인 →'}</span>
+            <span class="text-xs font-black ${isBlocked ? 'text-slate-500' : 'text-emerald-700'} shrink-0 ml-2">${isBlocked ? '확인 →' : '출근·로그인 →'}</span>
           </button>
         `;
       }).join('');
     }
   }
+
+  // 초대링크 또는 초대코드로 지정된 신규 매장에 아직 미등록인 경우 합류 카드 표시
+  const joinBox = document.getElementById('inv-join-new-store-box');
+  const joinInfo = document.getElementById('inv-join-store-info');
+  const joinBtn = document.getElementById('btn-inv-join-submit');
+  const targetStore = pendingInviteTargetStoreId
+    ? state.rootData?.stores?.find(s => s.id === pendingInviteTargetStoreId)
+    : null;
+  const alreadyInTarget = targetStore && employedList.some(x => x.store.id === targetStore.id);
+
+  if (joinBox && joinInfo) {
+    if (targetStore && !alreadyInTarget) {
+      joinBox.classList.remove('hidden');
+      joinInfo.innerHTML = `
+        <div class="text-sm font-black text-emerald-950">🏪 ${targetStore.storeGps?.name} <span class="text-[11px] font-bold text-emerald-700">(${targetStore.inviteCode})</span></div>
+        <div>• 대표자: ${targetStore.storeGps?.ownerName || '사장님'} · 허용 반경 ${targetStore.storeGps?.radius || 100}m</div>
+        <div>• 주소: ${targetStore.storeGps?.address || '-'}</div>
+      `;
+      if (joinBtn) joinBtn.textContent = `✅ [${targetStore.storeGps?.name}] 합류하고 로그인 →`;
+    } else {
+      joinBox.classList.add('hidden');
+    }
+  }
+
+  document.getElementById('inv-step-kakao-auth')?.classList.add('hidden');
+  document.getElementById('inv-step-store-select')?.classList.remove('hidden');
+}
+
+export function submitWorkerKakaoAuth(e) {
+  e.preventDefault();
+  const nameEl = document.getElementById('inv-auth-name');
+  const phoneEl = document.getElementById('inv-auth-phone');
+  const name = (nameEl?.value || '').trim();
+  const phone = formatKoreanPhone(phoneEl?.value || '');
+  if (phoneEl) phoneEl.value = phone;
+
+  if (!name || normalizePhoneDigits(phone).length < 8) {
+    showToast('성명과 올바른 휴대폰 번호를 입력해 주세요.', 'warning');
+    return;
+  }
+
+  pendingWorkerAuth = { name, phone };
+
+  // 클라우드에서 최신 매장 정보를 가져온 뒤 URL 초대코드 재확인
+  const urlCode = getInviteCodeFromUrl();
+  if (urlCode && !pendingInviteTargetStoreId) {
+    const matched = findStoreByInviteCode(urlCode);
+    if (matched) pendingInviteTargetStoreId = matched.id;
+  }
+
+  renderWorkerEmployedStoresStep();
+  const cnt = getWorkerEmployedStores(name, phone).length;
+  showToast(
+    cnt > 0
+      ? `💬 카카오 인증 완료! 근무 중인 매장 ${cnt}곳을 불러왔습니다.`
+      : `💬 카카오 인증 완료! 초대받은 매장에 합류해 주세요.`,
+    'success'
+  );
+}
+
+export function lookupInviteCodeForWorker() {
+  const inputEl = document.getElementById('inv-manual-code-input');
+  const code = (inputEl?.value || '').trim().toUpperCase();
+  if (!code) {
+    showToast('매장 초대코드를 입력해 주세요.', 'warning');
+    return;
+  }
+  const matched = findStoreByInviteCode(code);
+  if (!matched) {
+    showToast(`초대코드 [${code}]에 해당하는 매장을 찾을 수 없습니다.`, 'warning');
+    return;
+  }
+  pendingInviteTargetStoreId = matched.id;
+  renderWorkerEmployedStoresStep();
+  const employed = getWorkerEmployedStores(pendingWorkerAuth?.name, pendingWorkerAuth?.phone);
+  if (employed.some(x => x.store.id === matched.id)) {
+    showToast(`이미 [${matched.storeGps?.name}]에 등록되어 있습니다. 위 목록에서 선택해 주세요.`, 'info');
+  } else {
+    showToast(`✅ [${matched.storeGps?.name}] 매장이 확인되었습니다. 합류 버튼을 눌러 시작하세요!`, 'success');
+  }
+}
+
+export function updateInviteStoreCard() {
+  // 하위 호환용 no-op (다중 매장 카카오 로그인 단계로 대체됨)
 }
 
 export function submitInviteSignup(e, switchMode) {
   e.preventDefault();
-  const sel = document.getElementById('inv-store-select');
-  const targetId = lockedInviteStoreId || sel?.value;
-  const st = state.rootData.stores.find(s => s.id === targetId);
-  if (!st) return;
+  if (!pendingWorkerAuth) {
+    showToast('먼저 카카오톡 간편 로그인을 완료해 주세요.', 'warning');
+    return;
+  }
+  const st = state.rootData.stores.find(s => s.id === pendingInviteTargetStoreId);
+  if (!st) {
+    showToast('합류할 초대 매장 정보를 찾을 수 없습니다.', 'warning');
+    return;
+  }
 
-  const name = document.getElementById('inv-name').value.trim();
-  const phone = formatKoreanPhone(document.getElementById('inv-phone').value.trim());
-  const bank = document.getElementById('inv-bank').value.trim();
-  const account = document.getElementById('inv-account').value.trim();
+  const name = pendingWorkerAuth.name;
+  const phone = pendingWorkerAuth.phone;
+  const phoneDigits = normalizePhoneDigits(phone);
+  const bank = document.getElementById('inv-bank')?.value.trim() || '';
+  const account = document.getElementById('inv-account')?.value.trim() || '';
 
-  let emp = st.employees.find(x => x.name === name && (x.phone === phone || !x.phone));
+  let emp = (st.employees || []).find(x => {
+    const xDigits = normalizePhoneDigits(x.phone);
+    if (xDigits.length >= 8 && phoneDigits.length >= 8) return xDigits === phoneDigits;
+    return (x.name || '').trim() === name && xDigits.length < 8;
+  });
+
   if (emp) {
     if (emp.accessBlocked) {
-      lockedInviteStoreId = null;
       document.getElementById('invite-signup-modal')?.classList.add('hidden');
       loginAsWorker(st.id, emp.id, switchMode);
       return;
@@ -849,24 +1363,29 @@ export function submitInviteSignup(e, switchMode) {
   }
 
   saveData();
-  lockedInviteStoreId = null;
+  pendingInviteTargetStoreId = null;
   document.getElementById('invite-signup-modal')?.classList.add('hidden');
   loginAsWorker(st.id, emp.id, switchMode);
-  showToast(`🎉 [${st.storeGps.name}] 카카오 인증 및 직원 연결 완료!`, 'success');
+  showToast(`🎉 [${st.storeGps.name}] 신규 근무 매장 합류 완료!`, 'success');
 }
 
+// =========================================================================
+// 카톡 초대링크 전송 & 알바생 소속 매장 정보 확인 모달
+// =========================================================================
+
 export function openInviteShareModal() {
-  const baseUrl = `${window.location.origin}${window.location.pathname}`;
-  const inviteUrl = `${baseUrl}?store=${state.appData.inviteCode}`;
-  const ta = document.getElementById('invite-share-text');
-  if (ta) {
-    ta.value = `[알바체크 PRO] ${state.appData.storeGps.name} 직원 초대 안내
+  if (!state.appData) return;
+  const baseUrl = window.location.protocol.startsWith('http')
+    ? `${window.location.origin}${window.location.pathname}`
+    : 'https://albacheck.pro/';
+  const inviteUrl = `${baseUrl}?store=${encodeURIComponent(state.appData.inviteCode)}`;
+  document.getElementById('invite-share-text').value =
+`[알바체크 PRO] ${state.appData.storeGps.name} 직원 초대 안내
 안녕하세요! ${state.appData.storeGps.name}입니다.
-아래 전용 링크를 눌러 카카오톡 간편 인증 후 출퇴근 체크 및 급여명세서를 확인해 주세요.
+아래 전용 링크를 눌러 카카오톡 간편 로그인 후 출퇴근 체크 및 급여명세서를 확인해 주세요.
 
 ▶ 매장 전용 접속 링크: ${inviteUrl}
 ▶ 매장 초대코드: ${state.appData.inviteCode}`;
-  }
   document.getElementById('invite-share-modal')?.classList.remove('hidden');
 }
 
@@ -876,40 +1395,33 @@ export function closeInviteShareModal() {
 
 export function copyFormattedInviteMessage() {
   const ta = document.getElementById('invite-share-text');
-  if (ta) {
-    ta.select();
-    try {
-      document.execCommand('copy');
-      showToast('📋 카톡 초대 안내문과 링크가 복사되었습니다! 카톡 대화창에 붙여넣기 하세요.', 'success');
-    } catch (e) {
-      showToast('초대 링크가 준비되었습니다.', 'info');
-    }
+  if (!ta) return;
+  ta.select();
+  try {
+    document.execCommand('copy');
+    showToast('📋 카톡 초대 안내문과 링크가 복사되었습니다! 카톡 대화창에 붙여넣기 하세요.', 'success');
+  } catch (e) {
+    showToast('초대 링크가 준비되었습니다.', 'info');
   }
   closeInviteShareModal();
 }
 
 export function openWorkerMyStoreModal() {
-  const g = state.appData.storeGps;
-  const bizInfo = BUSINESS_REQUIRED_DOCS[g.bizType || 'food'] || BUSINESS_REQUIRED_DOCS.food;
-  const body = document.getElementById('worker-mystore-body');
-  if (body) {
-    body.innerHTML = `
-      <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
-        <div class="text-xs font-black text-emerald-700">현재 소속 근무지</div>
-        <div class="text-lg font-black text-slate-900">${g.name}</div>
-        <div class="text-xs text-slate-600">${bizInfo.label} · 초대코드: <strong>${state.appData.inviteCode}</strong></div>
-      </div>
-      <div class="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
-        <div class="flex justify-between"><span class="text-slate-500">대표자명:</span><span class="font-black text-slate-900">${g.ownerName || '-'}</span></div>
-        <div class="flex justify-between"><span class="text-slate-500">매장 연락처:</span><span class="font-bold text-slate-800">${g.phone || '-'}</span></div>
-        <div class="pt-1 border-t border-slate-200"><span class="text-slate-500 block mb-0.5">근무지 주소:</span><span class="font-bold text-slate-900">${g.address || '-'}</span></div>
-        <div class="pt-1 border-t border-slate-200 flex justify-between"><span class="text-slate-500">GPS 출퇴근 반경:</span><span class="font-black text-emerald-700">${g.radius}m 이내 인증</span></div>
-      </div>
-      <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950">
-        📄 필수 제출 서류: ${bizInfo.docs.map(d => d.name).join(', ')}
-      </div>
-    `;
-  }
+  if (!state.appData) return;
+  const g = state.appData.storeGps || {};
+  document.getElementById('worker-mystore-body').innerHTML = `
+    <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
+      <div class="text-xs font-black text-emerald-700">현재 소속 근무지</div>
+      <div class="text-lg font-black text-slate-900">${g.name || '-'}</div>
+      <div class="text-xs text-slate-600">초대코드: <strong>${state.appData.inviteCode}</strong></div>
+    </div>
+    <div class="space-y-2 p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
+      <div class="flex justify-between"><span class="text-slate-500">대표자명:</span><span class="font-black text-slate-900">${g.ownerName || '-'}</span></div>
+      <div class="flex justify-between"><span class="text-slate-500">매장 연락처:</span><span class="font-bold text-slate-800">${g.phone || '-'}</span></div>
+      <div class="pt-1 border-t border-slate-200"><span class="text-slate-500 block mb-0.5">근무지 주소:</span><span class="font-bold text-slate-900">${g.address || '-'}</span></div>
+      <div class="pt-1 border-t border-slate-200 flex justify-between"><span class="text-slate-500">GPS 출퇴근 반경:</span><span class="font-black text-emerald-700">${g.radius || 100}m 이내 인증</span></div>
+    </div>
+  `;
   document.getElementById('worker-mystore-modal')?.classList.remove('hidden');
 }
 
@@ -918,16 +1430,17 @@ export function closeWorkerMyStoreModal() {
 }
 
 // =========================================================================
-// 매장 정보 등록/수정 & GPS 설정 모달
+// 매장 정보 등록/수정 & 사업자등록증 OCR & GPS 반경 모달
 // =========================================================================
+
 export function onStoreBizTypeChange() {
-  const bizType = document.getElementById('sg-biz-type')?.value || 'food';
-  const info = BUSINESS_REQUIRED_DOCS[bizType] || BUSINESS_REQUIRED_DOCS.food;
-  const hint = document.getElementById('sg-req-docs-hint');
-  if (hint) {
-    hint.innerHTML = `
-      <div class="font-black text-amber-950 mb-0.5">📋 [${info.label}] 근로자 필수 제출 서류</div>
-      <div>• 필수 서류: <strong>${info.docs.map(d => d.name).join(', ')}</strong></div>
+  const bizKey = document.getElementById('sg-biz-type')?.value || 'food';
+  const info = BUSINESS_REQUIRED_DOCS[bizKey] || BUSINESS_REQUIRED_DOCS.food;
+  const hintEl = document.getElementById('sg-req-docs-hint');
+  if (hintEl) {
+    hintEl.innerHTML = `
+      <div class="font-black text-amber-950 mb-1">📋 [${info.label}] 근로자 필수 제출 서류</div>
+      <div class="text-amber-900">${info.docs.map(d => `• ${d.name}`).join(' &nbsp; ')}</div>
       <div class="text-[11px] font-semibold text-amber-800 mt-1">${info.notice}</div>
     `;
   }
@@ -958,16 +1471,16 @@ export function openStoreInfoModal(isNewStore = false) {
     if (sizeEl) sizeEl.value = 'under5';
     const planEl = document.getElementById('sg-plan');
     if (planEl) planEl.value = 'pro_trial';
-    document.getElementById('sg-owner').value = '';
+    document.getElementById('sg-owner').value = state.uiState.bossProfile?.ownerName || pendingBossAuth?.ownerName || '';
     document.getElementById('sg-bizno').value = '';
-    if (phoneEl) phoneEl.value = '';
+    if (phoneEl) phoneEl.value = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || '';
     document.getElementById('sg-address').value = '';
     document.getElementById('sg-lat').value = state.appData?.storeGps?.lat || 37.444916;
     document.getElementById('sg-lng').value = state.appData?.storeGps?.lng || 127.138868;
     document.getElementById('sg-radius').value = '100';
     document.getElementById('sg-invite-code-badge').textContent = randCode;
-  } else {
-    const g = state.appData.storeGps;
+  } else if (state.appData) {
+    const g = state.appData.storeGps || {};
     document.getElementById('sg-name').value = g.name || '';
     document.getElementById('sg-biz-type').value = g.bizType || 'food';
     const sizeEl = document.getElementById('sg-size');
@@ -976,26 +1489,27 @@ export function openStoreInfoModal(isNewStore = false) {
     document.getElementById('sg-bizno').value = g.bizNumber || '';
     if (phoneEl) phoneEl.value = g.phone || '';
     document.getElementById('sg-address').value = g.address || '';
-    document.getElementById('sg-lat').value = g.lat || 37.444916;
-    document.getElementById('sg-lng').value = g.lng || 127.138868;
+    document.getElementById('sg-lat').value = g.lat ?? 37.444916;
+    document.getElementById('sg-lng').value = g.lng ?? 127.138868;
     document.getElementById('sg-radius').value = String(g.radius || 100);
-    document.getElementById('sg-invite-code-badge').textContent = state.appData.inviteCode;
-    if (g.bizLicenseImg && ocrBox) {
-      ocrBox.classList.remove('hidden');
-      ocrBox.innerHTML = `
-        <div class="flex items-center gap-2.5">
-          <img src="${g.bizLicenseImg}" alt="사업자등록증" class="w-12 h-14 object-cover rounded-lg border border-slate-300 shrink-0" />
-          <div class="text-emerald-700 font-black text-xs">✅ 등록된 사업자등록증 사본 보관 중</div>
-        </div>
-      `;
-    }
+    document.getElementById('sg-invite-code-badge').textContent = state.appData.inviteCode || '';
   }
+
   onStoreBizTypeChange();
   document.getElementById('store-gps-modal')?.classList.remove('hidden');
 }
 
 export function closeStoreInfoModal() {
   document.getElementById('store-gps-modal')?.classList.add('hidden');
+  // 신규 사장님이 첫 매장 생성 중 취소한 경우 로그인 선택 화면으로 안전 복귀
+  if (state.uiState.authRole === 'guest') {
+    openOnboardingPage();
+    if (pendingBossAuth) {
+      document.getElementById('ob-step-1')?.classList.add('hidden');
+      document.getElementById('ob-boss-login-panel')?.classList.remove('hidden');
+      renderBossOwnedStoresStep();
+    }
+  }
 }
 
 export function useCurrentLocationForStore() {
@@ -1017,35 +1531,30 @@ export function saveStoreInfoForm(e, renderAll) {
   e.preventDefault();
   const isNew = document.getElementById('sg-is-new').value === 'true';
   const inviteCode = document.getElementById('sg-invite-code-badge').textContent;
-  const phoneEl = document.getElementById('sg-phone');
-  const phoneErrEl = document.getElementById('sg-phone-error');
-  const phone = formatKoreanPhone(phoneEl ? phoneEl.value.trim() : '');
-  if (phoneEl) phoneEl.value = phone;
-  const phoneDigits = phone.replace(/\D/g, '');
 
-  // 신규 매장 생성 시 연락처 미입력 검증
-  if (isNew && (!phone || phoneDigits.length < 9)) {
-    if (phoneErrEl) {
-      phoneErrEl.textContent = !phone
-        ? '⚠️ 연락처(휴대폰 번호)를 직접 입력해 주세요.'
-        : '⚠️ 올바른 연락처(숫자 9자리 이상)를 입력해 주세요.';
-      phoneErrEl.classList.remove('hidden');
-    }
+  const phoneEl = document.getElementById('sg-phone');
+  const phoneErr = document.getElementById('sg-phone-error');
+  const phone = formatKoreanPhone(phoneEl?.value || '');
+  if (phoneEl) phoneEl.value = phone;
+
+  if (normalizePhoneDigits(phone).length < 8) {
+    if (phoneErr) phoneErr.classList.remove('hidden');
     if (phoneEl) {
       phoneEl.classList.add('border-rose-500', 'bg-rose-50');
       phoneEl.focus();
-      phoneEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    showToast('📱 연락처가 입력되지 않았습니다. 직접 입력 후 저장해 주세요!', 'warning');
+    showToast('휴대폰 또는 매장 연락처를 정확히 입력해 주세요.', 'warning');
     return;
   }
 
   const ownerName = document.getElementById('sg-owner').value.trim();
   const workplaceSize = document.getElementById('sg-size')?.value || 'under5';
+  const boundOwnerPhone = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || phone;
   const storePayload = {
     name: document.getElementById('sg-name').value.trim(),
     bizType: document.getElementById('sg-biz-type')?.value || 'food',
     ownerName,
+    ownerPhone: boundOwnerPhone,
     bizNumber: document.getElementById('sg-bizno').value.trim(),
     phone,
     address: document.getElementById('sg-address').value.trim(),
@@ -1070,11 +1579,28 @@ export function saveStoreInfoForm(e, renderAll) {
       attendances: [],
       activeShifts: {}
     });
+
+    const wasGuest = state.uiState.authRole === 'guest';
+    const nextBossProfile = state.uiState.bossProfile?.isDemo
+      ? state.uiState.bossProfile
+      : { ownerName, phone: boundOwnerPhone, isDemo: false };
+    state.uiState.bossProfile = nextBossProfile;
+    state.uiState.authRole = 'boss';
+    localStorage.setItem(ONBOARDED_KEY, '1');
+    try {
+      localStorage.setItem(BOSS_SESSION_KEY, JSON.stringify(nextBossProfile));
+    } catch (err) { /* ignore */ }
+
     state.rootData.activeStoreId = newStoreId;
     syncCurrentStoreRef();
     saveData();
-    closeStoreInfoModal();
-    if (typeof renderAll === 'function') renderAll();
+    document.getElementById('store-gps-modal')?.classList.add('hidden');
+    closeOnboardingPage();
+    if (wasGuest && typeof window.switchMode === 'function') {
+      window.switchMode('boss');
+    } else if (typeof renderAll === 'function') {
+      renderAll();
+    }
 
     const subMsg = planChoice === 'pro_trial'
       ? 'PRO 30일 무료체험이 즉시 적용되었습니다!'
@@ -1086,61 +1612,33 @@ export function saveStoreInfoForm(e, renderAll) {
     state.appData.workplaceSize = workplaceSize;
     state.appData.storeGps = storePayload;
     saveData();
-    closeStoreInfoModal();
+    document.getElementById('store-gps-modal')?.classList.add('hidden');
     if (typeof renderAll === 'function') renderAll();
     showToast(`🏪 [${storePayload.name}] 매장 정보가 저장되었습니다.`, 'success');
   }
 }
 
 // =========================================================================
-// 조기출근·연장근무 승인 모달 & 초기화 모달
+// 알바생 출퇴근 누락 정정 요청 모달
 // =========================================================================
-export function approveAttendanceFull(attId, renderAll) {
-  const rec = state.appData.attendances.find(a => a.id === attId);
-  if (!rec) return;
-  rec.approvedStart = rec.actualStart;
-  rec.approvedEnd = rec.actualEnd;
-  rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
-  rec.approvalStatus = 'approved_full';
-  saveData();
-  if (typeof renderAll === 'function') renderAll();
-  showToast(`✅ 실제 근무시간(${rec.actualStart}~${rec.actualEnd}) 전체가 인정되었습니다.`, 'success');
-}
 
-export function rejectAttendanceExtra(attId, renderAll) {
-  const rec = state.appData.attendances.find(a => a.id === attId);
-  if (!rec) return;
-  if (rec.source === 'CORRECTION') {
-    rec.approvalStatus = 'rejected';
-    saveData();
-    if (typeof renderAll === 'function') renderAll();
-    showToast('❌ 출퇴근 누락 정정 요청이 반려되어 급여에 미반영 처리되었습니다.');
-    return;
-  }
-  rec.approvedStart = rec.scheduledStart;
-  rec.approvedEnd = rec.scheduledEnd;
-  rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
-  rec.approvalStatus = 'rejected';
-  saveData();
-  if (typeof renderAll === 'function') renderAll();
-  showToast(`❌ 초과 시간이 미인정되어 계약시간(${rec.scheduledStart}~${rec.scheduledEnd})으로 확정되었습니다.`);
-}
-
-// =========================================================================
-// 알바생 출퇴근 누락 정정 요청 모달 (GPS 반경 밖에서도 신청 가능)
-// =========================================================================
 export function openWorkerCorrectionModal() {
   const emp = state.appData?.employees?.find(e => Number(e.id) === Number(state.uiState.selectedWorkerId));
   if (!emp) return;
-  const active = state.appData.activeShifts?.[emp.id];
 
-  document.getElementById('wc-date').value = active?.date || state.uiState.calSelectedDate || TODAY_STR;
-  document.getElementById('wc-start').value = active?.startTimeStr || emp.scheduledStart || '17:00';
-  document.getElementById('wc-end').value = emp.scheduledEnd || '22:00';
-  document.getElementById('wc-note').value = active
-    ? '퇴근 버튼을 누르지 못하고 귀가하여 정정 요청합니다.'
-    : '';
-  document.getElementById('wc-active-shift-notice')?.classList.toggle('hidden', !active);
+  const active = state.appData.activeShifts?.[emp.id];
+  const dateEl = document.getElementById('wc-date');
+  const startEl = document.getElementById('wc-start');
+  const endEl = document.getElementById('wc-end');
+  const noteEl = document.getElementById('wc-note');
+  const noticeEl = document.getElementById('wc-active-shift-notice');
+
+  if (dateEl) dateEl.value = active?.date || state.uiState.calSelectedDate || TODAY_STR;
+  if (startEl) startEl.value = active?.startTimeStr || emp.scheduledStart || '17:00';
+  if (endEl) endEl.value = emp.scheduledEnd || '22:00';
+  if (noteEl) noteEl.value = '';
+  if (noticeEl) noticeEl.classList.toggle('hidden', !active);
+
   document.getElementById('worker-correction-modal')?.classList.remove('hidden');
 }
 
@@ -1153,10 +1651,10 @@ export function submitWorkerCorrection(e, renderAll) {
   const emp = state.appData?.employees?.find(x => Number(x.id) === Number(state.uiState.selectedWorkerId));
   if (!emp) return;
 
-  const date = document.getElementById('wc-date').value || TODAY_STR;
-  const start = document.getElementById('wc-start').value;
-  const end = document.getElementById('wc-end').value;
-  const note = document.getElementById('wc-note').value.trim();
+  const date = document.getElementById('wc-date')?.value || TODAY_STR;
+  const start = document.getElementById('wc-start')?.value || emp.scheduledStart || '17:00';
+  const end = document.getElementById('wc-end')?.value || emp.scheduledEnd || '22:00';
+  const note = document.getElementById('wc-note')?.value.trim() || '출퇴근 누락 정정 요청';
 
   const rec = makeAtt(
     Date.now(),
@@ -1170,11 +1668,11 @@ export function submitWorkerCorrection(e, renderAll) {
     note,
     false
   );
-  // 누락 정정 요청은 반드시 사장님 승인 대기 상태로 등록 (승인 전 급여 미반영)
-  rec.approvalStatus = 'pending';
+  // 누락 정정 요청은 항상 사장님 승인 대기(급여 0원 미반영) 상태로 등록
   rec.approvedStart = start;
   rec.approvedEnd = end;
   rec.breakMin = calcLegalBreakMin(calcStayHours(start, end));
+  rec.approvalStatus = 'pending';
 
   state.appData.attendances.push(rec);
   if (state.appData.activeShifts?.[emp.id]) {
@@ -1185,40 +1683,41 @@ export function submitWorkerCorrection(e, renderAll) {
   state.uiState.calSelectedDate = date;
   closeWorkerCorrectionModal();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`✍️ ${date} (${start}~${end}) 출퇴근 정정 요청이 사장님 승인 대기함으로 접수되었습니다.`, 'success');
+  showToast('✍️ 출퇴근 누락 정정 요청이 제출되었습니다. 사장님 승인 후 급여에 반영됩니다.', 'success');
 }
 
 // =========================================================================
-// 사장님 미퇴근 강제 마감 모달 & 원클릭 마감
+// 사장님 미퇴근 강제 마감 처리 (원클릭 계약종료 / 시각 지정)
 // =========================================================================
+
 export function quickForceCloseShift(empId, renderAll) {
   const emp = state.appData?.employees?.find(e => Number(e.id) === Number(empId));
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
-  const endStr = emp.scheduledEnd || minToTime(timeToMin(active.startTimeStr) + 240);
+  const endStr = emp.scheduledEnd || '22:00';
   const rec = makeAtt(
     Date.now(),
     emp.id,
-    active.date,
+    active.date || TODAY_STR,
     active.startTimeStr,
     endStr,
     emp.scheduledStart || active.startTimeStr,
-    emp.scheduledEnd || endStr,
+    endStr,
     'FORCE_CLOSE',
-    '퇴근 버튼 미클릭으로 사장님 계약종료 기준 강제 마감',
+    `퇴근 버튼 미클릭 — 계약 종료시각(${endStr}) 사장님 강제 마감`,
     false
   );
   rec.approvedStart = active.startTimeStr;
   rec.approvedEnd = endStr;
-  rec.breakMin = calcLegalBreakMin(calcStayHours(active.startTimeStr, endStr));
-  rec.approvalStatus = 'approved_full';
+  rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
+  rec.approvalStatus = 'normal';
 
   state.appData.attendances.push(rec);
   delete state.appData.activeShifts[emp.id];
   saveData();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`🔴 ${emp.name}님 근무가 ${active.startTimeStr}~${endStr}로 강제 마감되었습니다.`, 'success');
+  showToast(`🔴 ${emp.name}님 근무를 ${active.startTimeStr}~${endStr}으로 강제 마감했습니다.`, 'success');
 }
 
 export function openBossForceCloseModal(empId) {
@@ -1226,15 +1725,20 @@ export function openBossForceCloseModal(empId) {
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
-  document.getElementById('bfc-emp-id').value = emp.id;
-  document.getElementById('bfc-start').value = active.startTimeStr;
+  document.getElementById('bfc-emp-id').value = String(emp.id);
+  document.getElementById('bfc-start').value = active.startTimeStr || emp.scheduledStart || '17:00';
   document.getElementById('bfc-end').value = emp.scheduledEnd || '22:00';
   document.getElementById('bfc-memo').value = '퇴근 버튼 미클릭으로 사장님 강제 마감';
-  document.getElementById('bfc-info-box').innerHTML = `
-    <div>대상 직원: <strong class="text-slate-900">${emp.name}</strong> (${emp.role})</div>
-    <div>출근 일시: <strong class="text-emerald-700">${active.date} ${active.startTimeStr}</strong></div>
-    <div>기본 계약시간: <strong class="text-indigo-800">${emp.scheduledStart} ~ ${emp.scheduledEnd}</strong></div>
-  `;
+
+  const infoBox = document.getElementById('bfc-info-box');
+  if (infoBox) {
+    infoBox.innerHTML = `
+      <div>대상 직원: <strong class="text-slate-900">${emp.name}</strong> (${emp.role})</div>
+      <div>출근 일시: <strong class="text-rose-700">${active.date} ${active.startTimeStr}</strong></div>
+      <div>기본 계약시간: <strong class="text-indigo-800">${emp.scheduledStart} ~ ${emp.scheduledEnd}</strong></div>
+    `;
+  }
+
   document.getElementById('boss-force-close-modal')?.classList.remove('hidden');
 }
 
@@ -1244,19 +1748,19 @@ export function closeBossForceCloseModal() {
 
 export function submitBossForceClose(e, renderAll) {
   e.preventDefault();
-  const empId = Number(document.getElementById('bfc-emp-id').value);
+  const empId = Number(document.getElementById('bfc-emp-id')?.value);
   const emp = state.appData?.employees?.find(x => Number(x.id) === empId);
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
-  const startStr = document.getElementById('bfc-start').value || active.startTimeStr;
-  const endStr = document.getElementById('bfc-end').value;
-  const memo = document.getElementById('bfc-memo').value.trim() || '사장님 강제 마감';
+  const startStr = document.getElementById('bfc-start')?.value || active.startTimeStr;
+  const endStr = document.getElementById('bfc-end')?.value || emp.scheduledEnd || '22:00';
+  const memo = document.getElementById('bfc-memo')?.value.trim() || '사장님 강제 마감';
 
   const rec = makeAtt(
     Date.now(),
     emp.id,
-    active.date,
+    active.date || TODAY_STR,
     startStr,
     endStr,
     emp.scheduledStart || startStr,
@@ -1268,27 +1772,67 @@ export function submitBossForceClose(e, renderAll) {
   rec.approvedStart = startStr;
   rec.approvedEnd = endStr;
   rec.breakMin = calcLegalBreakMin(calcStayHours(startStr, endStr));
-  rec.approvalStatus = 'approved_full';
+  rec.approvalStatus = 'normal';
 
   state.appData.attendances.push(rec);
   delete state.appData.activeShifts[emp.id];
   saveData();
   closeBossForceCloseModal();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`🔴 ${emp.name}님 근무가 ${startStr}~${endStr}로 강제 마감되었습니다.`, 'success');
+  showToast(`🔴 ${emp.name}님 근무를 ${startStr}~${endStr}으로 강제 마감 확정했습니다.`, 'success');
+}
+
+// =========================================================================
+// 조기출근 · 연장근무 · 누락 정정 승인 워크플로우
+// =========================================================================
+
+export function approveAttendanceFull(attId, renderAll) {
+  const rec = state.appData?.attendances?.find(a => a.id === attId);
+  if (!rec) return;
+  rec.approvedStart = rec.actualStart;
+  rec.approvedEnd = rec.actualEnd;
+  rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
+  rec.approvalStatus = 'approved_full';
+  saveData();
+  if (typeof renderAll === 'function') renderAll();
+  showToast(
+    rec.source === 'CORRECTION'
+      ? `✅ 누락 정정 요청(${rec.actualStart}~${rec.actualEnd})이 승인되어 급여에 반영되었습니다.`
+      : `✅ 실제 근무시간(${rec.actualStart}~${rec.actualEnd}) 전체가 인정되었습니다.`,
+    'success'
+  );
+}
+
+export function rejectAttendanceExtra(attId, renderAll) {
+  const rec = state.appData?.attendances?.find(a => a.id === attId);
+  if (!rec) return;
+  if (rec.source === 'CORRECTION') {
+    rec.approvalStatus = 'rejected';
+    saveData();
+    if (typeof renderAll === 'function') renderAll();
+    showToast('❌ 출퇴근 누락 정정 요청이 반려되어 급여에 반영되지 않습니다.', 'info');
+    return;
+  }
+  rec.approvedStart = rec.scheduledStart;
+  rec.approvedEnd = rec.scheduledEnd;
+  rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
+  rec.approvalStatus = 'rejected';
+  saveData();
+  if (typeof renderAll === 'function') renderAll();
+  showToast(`❌ 초과 시간이 미인정되어 계약시간(${rec.scheduledStart}~${rec.scheduledEnd})으로 확정되었습니다.`);
 }
 
 export function openPartialApproveModal(attId) {
-  const rec = state.appData.attendances.find(a => a.id === attId);
+  const rec = state.appData?.attendances?.find(a => a.id === attId);
   if (!rec) return;
   const emp = state.appData.employees.find(e => e.id === rec.empId);
   document.getElementById('pa-att-id').value = rec.id;
-  document.getElementById('pa-start').value = rec.approvedStart;
-  document.getElementById('pa-end').value = rec.approvedEnd;
+  document.getElementById('pa-start').value = rec.approvedStart || rec.actualStart;
+  document.getElementById('pa-end').value = rec.approvedEnd || rec.actualEnd;
   document.getElementById('pa-summary-box').innerHTML = `
     <div>대상 직원: <strong class="text-slate-900">${emp ? emp.name : ''}</strong> (${rec.date})</div>
     <div>계약 근무시간: <strong class="text-indigo-800">${rec.scheduledStart} ~ ${rec.scheduledEnd}</strong></div>
-    <div>실제 GPS 기록: <strong class="text-rose-700">${rec.actualStart} ~ ${rec.actualEnd}</strong></div>
+    <div>${rec.source === 'CORRECTION' ? '정정 요청 시간' : '실제 GPS 기록'}: <strong class="text-rose-700">${rec.actualStart} ~ ${rec.actualEnd}</strong></div>
   `;
   updatePartialPreview();
   document.getElementById('partial-approve-modal')?.classList.remove('hidden');
@@ -1299,7 +1843,7 @@ export function closePartialApproveModal() {
 }
 
 export function applyQuickPartial(extraEarlyMin) {
-  const rec = state.appData.attendances.find(a => a.id === Number(document.getElementById('pa-att-id').value));
+  const rec = state.appData?.attendances?.find(a => a.id === Number(document.getElementById('pa-att-id').value));
   if (!rec) return;
   const targetS = Math.max(timeToMin(rec.actualStart), timeToMin(rec.scheduledStart) - extraEarlyMin);
   document.getElementById('pa-start').value = minToTime(targetS);
@@ -1308,7 +1852,7 @@ export function applyQuickPartial(extraEarlyMin) {
 }
 
 export function applyQuickPartialFull() {
-  const rec = state.appData.attendances.find(a => a.id === Number(document.getElementById('pa-att-id').value));
+  const rec = state.appData?.attendances?.find(a => a.id === Number(document.getElementById('pa-att-id').value));
   if (!rec) return;
   document.getElementById('pa-start').value = rec.actualStart;
   document.getElementById('pa-end').value = rec.actualEnd;
@@ -1326,7 +1870,7 @@ export function updatePartialPreview() {
 
 export function savePartialApproval(e, renderAll) {
   e.preventDefault();
-  const rec = state.appData.attendances.find(a => a.id === Number(document.getElementById('pa-att-id').value));
+  const rec = state.appData?.attendances?.find(a => a.id === Number(document.getElementById('pa-att-id').value));
   if (!rec) return;
   const s = document.getElementById('pa-start').value;
   const eTime = document.getElementById('pa-end').value;
@@ -1340,6 +1884,10 @@ export function savePartialApproval(e, renderAll) {
   showToast(`⚙️ 인정 근무시간이 ${s}~${eTime}으로 확정되었습니다.`, 'success');
 }
 
+// =========================================================================
+// 샘플 데이터 초기화 확인 모달
+// =========================================================================
+
 export function openResetConfirm() {
   document.getElementById('reset-modal')?.classList.remove('hidden');
 }
@@ -1350,6 +1898,8 @@ export function closeResetConfirm() {
 
 export function executeResetData(switchMode) {
   state.rootData = StorageService.resetRootData();
+  state.uiState.bossProfile = { ownerName: '김사장', phone: '031-752-8890', isDemo: true };
+  state.uiState.workerProfile = null;
   state.uiState.authRole = 'boss';
   syncCurrentStoreRef();
   closeResetConfirm();

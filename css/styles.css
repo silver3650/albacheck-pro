@@ -1,55 +1,68 @@
 body {
-  font-family: 'Pretendard', 'Noto Sans KR', sans-serif;
-  background-color: #f1f5f9;
-  color: #0f172a;
-  -webkit-tap-highlight-color: transparent;
+font-family: 'Pretendard', 'Noto Sans KR', sans-serif;
+background-color: #f1f5f9;
+color: #0f172a;
+-webkit-tap-highlight-color: transparent;
 }
 
 .tabular-nums {
-  font-variant-numeric: tabular-nums;
+font-variant-numeric: tabular-nums;
 }
 
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+width: 6px;
+height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #f1f5f9;
+background: #f1f5f9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #94a3b8;
-  border-radius: 9999px;
+background: #94a3b8;
+border-radius: 9999px;
 }
 
 .cal-cell {
-  min-height: 94px;
+min-height: 94px;
+}
+
+/* 알바생 로그인 및 알바뷰 전환 시 PC 좌측·모바일 하단 사장님 전용 메뉴 완전 차단 */
+body.worker-view .boss-only-nav,
+body.worker-view .nav-btn-pc[data-tab="payroll"],
+body.worker-view .nav-btn-pc[data-tab="tax"],
+body.worker-view .nav-btn-pc[data-tab="guide"],
+body.worker-view .nav-btn-mobile[data-tab="more"],
+body.worker-view #mobile-more-drawer,
+body.worker-view #header-workplace-size,
+body.worker-view #boss-store-switcher,
+body.worker-view #sidebar-store-card {
+display: none !important;
 }
 
 @media (max-width: 640px) {
-  .cal-cell {
-    min-height: 70px;
-  }
+.cal-cell {
+min-height: 70px;
+}
 }
 
 @media print {
-  body * {
-    visibility: hidden;
-  }
-  #payslip-print-area,
-  #payslip-print-area * {
-    visibility: visible;
-  }
-  #payslip-print-area {
-    position: fixed;
-    left: 0;
-    top: 0;
-    width: 100%;
-    padding: 24px;
-    background: white;
-  }
-  .no-print {
-    display: none !important;
-  }
+body * {
+visibility: hidden;
+}
+#payslip-print-area,
+#payslip-print-area * {
+visibility: visible;
+}
+#payslip-print-area {
+position: fixed;
+left: 0;
+top: 0;
+width: 100%;
+padding: 24px;
+background: white;
+}
+.no-print {
+display: none !important;
+}
 }

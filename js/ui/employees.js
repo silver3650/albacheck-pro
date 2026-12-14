@@ -30,7 +30,7 @@ export function renderEmployeesTab() {
       const isBlocked = Boolean(emp.accessBlocked);
 
       return `
-        <div class="bg-white rounded-3xl border-2 ${isBlocked ? 'border-rose-300 bg-rose-50/30' : 'border-slate-200'} p-5 shadow-sm flex flex-col justify-between gap-4">
+        <div class="bg-white rounded-3xl border-2 ${isBlocked ? 'border-slate-300 bg-slate-50/70' : 'border-slate-200'} p-5 shadow-sm flex flex-col justify-between gap-4">
           <div class="space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div class="flex items-center gap-3">
@@ -38,7 +38,7 @@ export function renderEmployeesTab() {
                 <div>
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <h3 class="text-lg font-black text-slate-900">${disp.uniqueName}</h3>
-                    ${isBlocked ? `<span class="px-2 py-0.5 rounded-md bg-rose-600 text-white text-[10px] font-black">퇴사·접속차단</span>` : ''}
+                    ${isBlocked ? `<span class="px-2 py-0.5 rounded-md bg-slate-600 text-white text-[10px] font-black">근무 종료(퇴사)</span>` : ''}
                   </div>
                   <p class="text-xs font-bold text-slate-500">${emp.role}</p>
                 </div>
@@ -68,8 +68,8 @@ export function renderEmployeesTab() {
           </div>
           <div class="space-y-2">
             <button onclick="openEmployeeModal(${emp.id})" class="w-full py-2.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-black">정보 수정 & 서류 압축첨부</button>
-            <button onclick="toggleEmployeeAccessBlock(${emp.id})" class="w-full py-2 rounded-2xl text-xs font-black border transition-colors ${isBlocked ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'}">
-              ${isBlocked ? '🔓 매장 접속 차단 해제 (재근무)' : '🚫 퇴사 처리 · 매장 접속 차단'}
+            <button onclick="toggleEmployeeAccessBlock(${emp.id})" class="w-full py-2 rounded-2xl text-xs font-black border transition-colors ${isBlocked ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300'}">
+              ${isBlocked ? '🔄 재근무 전환 (접속 허용)' : '👋 퇴사 처리 (근무 종료)'}
             </button>
           </div>
         </div>
@@ -249,9 +249,9 @@ export function toggleEmployeeAccessBlock(empId, renderAll) {
   if (typeof renderAll === 'function') renderAll();
   showToast(
     emp.accessBlocked
-      ? `🚫 ${emp.name}님의 [${state.appData.storeGps.name}] 매장 접속이 차단되었습니다. (급여·근태 기록은 보관됨)`
-      : `🔓 ${emp.name}님의 매장 접속 차단이 해제되었습니다.`,
-    emp.accessBlocked ? 'warning' : 'success'
+      ? `👋 ${emp.name}님이 [${state.appData.storeGps.name}] 퇴사(근무 종료) 처리되었습니다. (급여·근태 기록은 안전하게 보관됩니다)`
+      : `🔄 ${emp.name}님이 재근무 상태로 전환되었습니다.`,
+    emp.accessBlocked ? 'info' : 'success'
   );
 }
 

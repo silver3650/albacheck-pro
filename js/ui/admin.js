@@ -517,7 +517,7 @@ export function renderAdminDashboard() {
   setTxt('adm-kpi-stores', `${stats.totalStores}개`);
   setTxt('adm-kpi-owners', `${stats.totalOwners}명`);
   setTxt('adm-kpi-workers', `${stats.totalEmployees}명`);
-  setTxt('adm-kpi-workers-sub', `재직 ${stats.activeEmployees}명 · 차단 ${stats.blockedEmployees}명`);
+  setTxt('adm-kpi-workers-sub', `재직 ${stats.activeEmployees}명 · 퇴사 ${stats.blockedEmployees}명`);
   setTxt('adm-kpi-payroll', fmtWon(stats.totalEstimatedPayroll));
   setTxt('adm-kpi-atts', `누적 근태 ${stats.totalAttendances}건`);
   setTxt('adm-kpi-mrr', fmtWon(stats.totalMrr));
@@ -620,7 +620,7 @@ export function renderAdminDashboard() {
                   </td>
                   <td class="py-3.5 px-4 text-center">
                     <span class="font-black text-slate-900">${activeCnt}명</span>
-                    ${blockedCnt > 0 ? `<span class="text-[11px] font-bold text-rose-600 block">차단 ${blockedCnt}명</span>` : ''}
+                    ${blockedCnt > 0 ? `<span class="text-[11px] font-bold text-slate-500 block">퇴사 ${blockedCnt}명</span>` : ''}
                   </td>
                   <td class="py-3.5 px-4 text-right font-black tabular-nums text-slate-900">${fmtWon(storeCost)}</td>
                   <td class="py-3.5 px-4 text-center">
@@ -746,7 +746,7 @@ export function renderAdminDashboard() {
                   </td>
                   <td class="py-3.5 px-4 text-center">
                     ${isBlocked
-                      ? `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-[11px] font-black">🚫 접속차단</span>`
+                      ? `<span class="px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 text-[11px] font-black">👋 근무종료</span>`
                       : `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">✅ 재직중</span>`
                     }
                   </td>
