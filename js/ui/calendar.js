@@ -1,7 +1,7 @@
 import { TODAY_STR } from '../config/constants.js';
 import { state, saveData, showToast } from '../state/store.js';
 import { getKoreanHolidayName, getEmpDisplayInfo, getEmpColor, fmtWon, calcStayHours, calcLegalBreakMin } from '../utils/helpers.js';
-import { computeCappedSchedule, makeAtt, analyzeAttendance, getApprovalStatusBadge, calculateMonthlyPayroll } from '../utils/laborEngine.js';
+import { computeCappedSchedule, makeAtt, analyzeAttendance, getApprovalStatusBadge, getAttendanceSourceBadge, calculateMonthlyPayroll } from '../utils/laborEngine.js';
 
 function isBossMode() {
   return state.uiState.authRole === 'boss' && state.uiState.mode === 'boss';
@@ -146,19 +146,23 @@ export function renderCalendarDetailPanel() {
       return `
         <div class="p-3 rounded-2xl border-2 ${r.approvalStatus === 'pending' ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200 bg-slate-50/60'} space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <span class="font-black text-slate-900 text-sm">${disp.uniqueName}</span>
+              ${getAttendanceSourceBadge(r.source)}
               ${getApprovalStatusBadge(r)}
             </div>
-            <div class="flex items-center gap-1">
+            <div class="flex items-center gap-1 shrink-0">
               <button onclick="editCalendarRecord(${r.id})" class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-extrabold">수정</button>
               <button onclick="deleteCalendarRecord(${r.id})" class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-extrabold text-rose-700">삭제</button>
             </div>
           </div>
           ${r.absent
             ? `<div class="text-xs font-black text-rose-700">🚫 결근 처리</div>`
-            : `<div class="text-xs font-bold text-slate-700">• 인정: <strong class="text-slate-900">${r.approvedStart}~${r.approvedEnd}</strong> (실근로 <strong class="text-brand-700">${res.netHours.toFixed(1)}h</strong> · ${fmtWon(Math.round(res.netHours * emp.hourlyWage))})</div>`
+            : (r.source === 'CORRECTION' && (r.approvalStatus === 'pending' || r.approvalStatus === 'rejected'))
+              ? `<div class="text-xs font-bold text-amber-900">• 요청: <strong>${r.actualStart}~${r.actualEnd}</strong> (${r.approvalStatus === 'rejected' ? '반려됨 · 급여 미반영' : '사장님 승인 대기 중 · 0h'})</div>`
+              : `<div class="text-xs font-bold text-slate-700">• 인정: <strong class="text-slate-900">${r.approvedStart}~${r.approvedEnd}</strong> (실근로 <strong class="text-brand-700">${res.netHours.toFixed(1)}h</strong> · ${fmtWon(Math.round(res.netHours * emp.hourlyWage))})</div>`
           }
+          ${r.workerNote ? `<div class="text-[11px] font-semibold text-slate-500">💬 ${r.workerNote}</div>` : ''}
           ${isBoss && r.approvalStatus === 'pending' && !r.absent ? `
             <div class="flex gap-1.5 pt-1">
               <button onclick="approveAttendanceFull(${r.id})" class="flex-1 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black">✅ 전체인정</button>

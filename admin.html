@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>알바체크 PRO | 플랫폼 총괄 관리자 전용</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+  <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <link rel="stylesheet" href="./css/styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Pretendard', 'Noto Sans KR', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              200: '#c7d2fe',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+              800: '#3730a3',
+              900: '#312e81',
+            }
+          }
+        }
+      }
+    }
+  </script>
+</head>
+<body class="min-h-screen bg-slate-100 text-slate-900">
+
+  <!-- Toast Notification -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-sm"></div>
+
+  <!-- ===================================================================== -->
+  <!-- 1. 총괄관리자 전용 로그인 화면 (미인증 시 표시)                        -->
+  <!-- ===================================================================== -->
+  <div id="admin-login-gate" class="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 flex items-center justify-center p-4">
+    <div class="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6">
+      <div class="text-center space-y-2">
+        <div class="w-14 h-14 rounded-2xl bg-slate-950 text-amber-400 flex items-center justify-center font-black text-2xl mx-auto shadow-lg">
+          <i class="fa-solid fa-shield-halved"></i>
+        </div>
+        <div class="inline-block px-3 py-1 rounded-full bg-slate-900 text-amber-300 text-[11px] font-black tracking-wide">
+          SUPER ADMIN ONLY
+        </div>
+        <h1 class="text-2xl font-black text-slate-900 tracking-tight">알바체크 PRO 총괄 관리자</h1>
+        <p class="text-xs font-semibold text-slate-500">
+          운영자 전용 페이지입니다. 관리자 계정으로 인증해 주세요.
+        </p>
+      </div>
+
+      <form onsubmit="handleAdminLogin(event)" class="space-y-4">
+        <div>
+          <label class="block text-xs font-extrabold text-slate-700 mb-1.5">관리자 아이디</label>
+          <input type="text" id="admin-login-id" required autocomplete="username" placeholder="관리자 아이디 입력" class="w-full px-4 py-3 text-sm font-bold border-2 border-slate-300 rounded-2xl focus:border-brand-600 focus:outline-none" />
+        </div>
+        <div>
+          <label class="block text-xs font-extrabold text-slate-700 mb-1.5">관리자 비밀번호</label>
+          <input type="password" id="admin-login-pw" required autocomplete="current-password" placeholder="비밀번호 입력" class="w-full px-4 py-3 text-sm font-bold border-2 border-slate-300 rounded-2xl focus:border-brand-600 focus:outline-none" />
+        </div>
+
+        <div id="admin-login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-black text-rose-700">
+          아이디 또는 비밀번호가 일치하지 않습니다.
+        </div>
+
+        <button type="submit" class="w-full py-3.5 rounded-2xl bg-slate-950 hover:bg-brand-700 text-amber-300 hover:text-white font-black text-sm shadow-lg transition-all">
+          🛡️ 관리자 인증 및 입장
+        </button>
+      </form>
+
+      <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-[11px] font-bold text-slate-400">
+        <span>초기 계정: admin / admin2026!</span>
+        <a href="./index.html" class="text-slate-500 hover:text-brand-700 underline">일반 서비스로 이동</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 2. 총괄관리자 대시보드 본문 (인증 성공 시 표시)                        -->
+  <!-- ===================================================================== -->
+  <div id="admin-page-overlay" class="hidden min-h-screen bg-slate-100">
+    <header class="sticky top-0 z-20 bg-slate-950 text-white border-b border-slate-800 shadow-md">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black text-base shrink-0">
+            <i class="fa-solid fa-shield-halved"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-sm sm:text-base font-black tracking-tight truncate">알바체크 PRO 총괄 관리자</span>
+              <span id="cloud-sync-badge" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-800 text-slate-300 text-[10px] font-black whitespace-nowrap">💾 로컬모드</span>
+            </div>
+            <div class="text-[11px] font-bold text-slate-400 truncate">전체 매장 · 사장님 · 알바생 회원 및 플랫폼 통계</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button type="button" onclick="refreshAdminData()" class="px-3 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-black">
+            <i class="fa-solid fa-rotate mr-1"></i> 새로고침
+          </button>
+          <button type="button" onclick="logoutAdmin()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black">
+            <i class="fa-solid fa-right-from-bracket mr-1"></i> 로그아웃
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-5">
+      <!-- 플랫폼 통계 KPI 4칸 -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">전체 등록 매장</div>
+          <div id="adm-kpi-stores" class="text-2xl font-black text-slate-900 mt-1">0개</div>
+          <div class="text-[11px] font-semibold text-slate-400 mt-0.5">클릭 시 해당 매장 즉시 진입</div>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">사장님 가입회원</div>
+          <div id="adm-kpi-owners" class="text-2xl font-black text-brand-700 mt-1">0명</div>
+          <div class="text-[11px] font-semibold text-slate-400 mt-0.5">사업자 대표 계정 기준</div>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">전체 알바생 회원</div>
+          <div id="adm-kpi-workers" class="text-2xl font-black text-emerald-700 mt-1">0명</div>
+          <div id="adm-kpi-workers-sub" class="text-[11px] font-bold text-slate-500 mt-0.5">재직 0명 · 차단 0명</div>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">12월 플랫폼 총 처리 인건비</div>
+          <div id="adm-kpi-payroll" class="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-1">0원</div>
+          <div id="adm-kpi-atts" class="text-[11px] font-semibold text-slate-400 mt-0.5">누적 근태 0건</div>
+        </div>
+      </div>
+
+      <!-- 업종별 매장 분포 요약 바 -->
+      <div class="bg-slate-900 rounded-3xl p-4 sm:p-5 text-white space-y-2.5 shadow-sm">
+        <div class="text-xs font-black text-amber-300">📊 업종별 입점 매장 분포 통계</div>
+        <div id="adm-biz-distribution" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <!-- 구독 · MRR · 프로모션 현황 요약 바 -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div class="bg-gradient-to-br from-indigo-950 to-slate-900 text-white rounded-3xl p-4 shadow-sm border border-indigo-800/50">
+          <div class="text-xs font-bold text-indigo-200">예상 월 구독 매출 (MRR · 프로모션 반영)</div>
+          <div id="adm-kpi-mrr" class="text-2xl font-black text-amber-300 tabular-nums mt-1">0원</div>
+          <div id="adm-kpi-mrr-sub" class="text-[11px] font-semibold text-indigo-200/80 mt-0.5">정상가 대비 할인 0원</div>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">구독 등급별 매장 현황</div>
+          <div id="adm-kpi-plan-dist" class="text-sm sm:text-base font-black text-slate-900 mt-1.5">Starter 0 · PRO 0 · Business 0</div>
+          <div class="text-[11px] font-semibold text-slate-400 mt-0.5">매장 리스트에서 등급·만료일 직접 변경 가능</div>
+        </div>
+        <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
+          <div class="text-xs font-extrabold text-slate-500">프로모션 혜택 적용 매장</div>
+          <div id="adm-kpi-promo-count" class="text-2xl font-black text-rose-600 mt-1">0개</div>
+          <div class="text-[11px] font-semibold text-slate-400 mt-0.5">무료 지원 · 정률/정액 수기 할인 포함</div>
+        </div>
+      </div>
+
+      <!-- 탭 전환 & 통합 검색 -->
+      <div class="bg-white rounded-3xl border border-slate-200 p-4 sm:p-5 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="flex flex-wrap gap-2">
+            <button id="adm-tab-btn-stores" onclick="setAdminTab('stores')" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-black bg-brand-600 text-white">🏪 매장 리스트</button>
+            <button id="adm-tab-btn-bosses" onclick="setAdminTab('bosses')" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-slate-100 text-slate-700">👔 사장님 회원</button>
+            <button id="adm-tab-btn-workers" onclick="setAdminTab('workers')" class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-slate-100 text-slate-700">🙋‍♂️ 알바생 회원</button>
+          </div>
+          <input type="text" oninput="setAdminSearch(this.value)" placeholder="매장명, 대표자, 알바생, 연락처 검색..." class="w-full sm:w-72 px-4 py-2.5 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-2xl focus:border-brand-600 focus:outline-none" />
+        </div>
+
+        <div id="adm-list-container" class="rounded-2xl border border-slate-200 overflow-hidden bg-white"></div>
+      </div>
+    </main>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- 3. 매장별 구독 등급 · 만료일 · 수기 프로모션 설정 모달                 -->
+  <!-- ===================================================================== -->
+  <div id="admin-sub-modal" class="hidden fixed inset-0 z-[100] bg-slate-950/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-lg w-full max-h-[92vh] overflow-y-auto p-6 shadow-2xl border-2 border-slate-200 space-y-4">
+      <div class="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div>
+          <span class="px-2.5 py-0.5 rounded-lg bg-indigo-100 text-brand-800 text-[11px] font-black">구독 · 프로모션 수기 관리</span>
+          <h3 id="adm-sub-store-title" class="text-lg font-black text-slate-900 mt-1">매장명</h3>
+        </div>
+        <button type="button" onclick="closeAdminSubModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
+      </div>
+
+      <!-- 사장님 구독 신청 대기 내역 박스 -->
+      <div id="adm-sub-pending-box" class="hidden p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 text-xs space-y-2"></div>
+
+      <form onsubmit="saveAdminSubscription(event)" class="space-y-4">
+        <input type="hidden" id="adm-sub-store-id" value="" />
+
+        <!-- 1. 구독 등급 선택 -->
+        <div class="space-y-1.5">
+          <label class="block text-xs font-black text-slate-700">1. 구독 플랜 등급</label>
+          <select id="adm-sub-plan" onchange="updateAdminSubPreview()" class="w-full px-3.5 py-2.5 text-sm font-black border-2 border-slate-300 rounded-2xl bg-white focus:border-brand-600 focus:outline-none">
+            <option value="starter">Starter (무료 · 월 0원)</option>
+            <option value="pro">PRO 플랜 (정상가 월 9,900원)</option>
+            <option value="business">Business 플랜 (정상가 월 24,900원)</option>
+          </select>
+        </div>
+
+        <!-- 2. 만료일 설정 + 빠른 연장 버튼 -->
+        <div class="space-y-2">
+          <label class="block text-xs font-black text-slate-700">2. 구독 만료일</label>
+          <input type="date" id="adm-sub-expires" onchange="updateAdminSubPreview()" class="w-full px-3.5 py-2.5 text-sm font-bold border-2 border-slate-300 rounded-2xl focus:border-brand-600 focus:outline-none" />
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="applyQuickExtendMonths(1)" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">+1개월</button>
+            <button type="button" onclick="applyQuickExtendMonths(3)" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">+3개월</button>
+            <button type="button" onclick="applyQuickExtendMonths(6)" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">+6개월</button>
+            <button type="button" onclick="applyQuickExtendMonths(12)" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-brand-800 text-xs font-black">+1년</button>
+            <button type="button" onclick="applyQuickExtendMonths(0)" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-black">만료일 비움</button>
+          </div>
+        </div>
+
+        <!-- 3. 수기 프로모션 (무료 / 할인) -->
+        <div class="p-4 rounded-2xl bg-amber-50/70 border-2 border-amber-200 space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-black text-amber-950">3. 업체 전용 수기 프로모션 (무료 · 할인)</span>
+          </div>
+
+          <!-- 원클릭 프로모션 프리셋 -->
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="applyQuickPromoPreset('free', 100, 1, '신규 입점 1개월 무료 프로모션')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">🎁 1개월 무료</button>
+            <button type="button" onclick="applyQuickPromoPreset('free', 100, 3, '초기 파트너 3개월 무료 지원')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">🎁 3개월 무료</button>
+            <button type="button" onclick="applyQuickPromoPreset('percent', 50, 3, '제휴 매장 50% 반값 할인')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">💸 50% 할인</button>
+            <button type="button" onclick="applyQuickPromoPreset('fixed', 3000, 3, '장기 이용 월 3,000원 정액 할인')" class="px-2.5 py-1 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">🏷️ 3,000원 할인</button>
+            <button type="button" onclick="applyQuickPromoPreset('none', 0, null, '')" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-black">초기화</button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">프로모션 유형</label>
+              <select id="adm-sub-promo-type" onchange="updateAdminSubPreview()" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
+                <option value="none">없음 (정상가 청구)</option>
+                <option value="free">🎁 전액 무료 (100% 면제)</option>
+                <option value="percent">💸 정률 할인 (%)</option>
+                <option value="fixed">🏷️ 정액 할인 (원)</option>
+              </select>
+            </div>
+            <div id="adm-sub-promo-val-wrap">
+              <label id="adm-sub-promo-val-label" class="block text-[11px] font-extrabold text-slate-700 mb-1">할인 수치</label>
+              <input type="number" id="adm-sub-promo-val" min="0" value="0" oninput="updateAdminSubPreview()" class="w-full px-3 py-2 text-xs sm:text-sm font-black border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-700 mb-1">프로모션 사유 · 메모</label>
+            <input type="text" id="adm-sub-promo-note" placeholder="예: 오픈 초기 파트너 3개월 무료 지원" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+          </div>
+        </div>
+
+        <!-- 4. 실시간 청구 금액 미리보기 -->
+        <div id="adm-sub-preview-box" class="p-4 rounded-2xl bg-slate-900 text-white space-y-1.5 text-xs"></div>
+
+        <div class="flex gap-2 pt-2">
+          <button type="button" onclick="closeAdminSubModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 hover:bg-slate-300 font-extrabold text-sm">취소</button>
+          <button type="submit" class="flex-1 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm shadow-md">구독 · 프로모션 저장</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 총괄관리자 전용 모듈 초기화 -->
+  <script type="module">
+    import { initAdminStandalonePage } from './js/ui/admin.js';
+    if (document.readyState === 'loading') {
+      window.addEventListener('DOMContentLoaded', initAdminStandalonePage);
+    } else {
+      initAdminStandalonePage();
+    }
+  </script>
+</body>
+</html>

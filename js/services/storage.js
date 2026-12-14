@@ -123,6 +123,7 @@ export function createInitialData() {
 
 let syncDebounceTimer = null;
 let isApplyingRemote = false;
+let activeRealtimeChannel = null;
 
 /**
  * 관계형 DB row들을 프론트엔드 rootData 구조로 변환
@@ -148,6 +149,7 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
         memo: e.memo || '',
         colorIdx: Number(e.color_idx) || 0,
         paidDec: Boolean(e.paid_dec),
+        accessBlocked: Boolean(e.access_blocked),
         contracts: Array.isArray(e.contracts) ? e.contracts : []
       }));
 
@@ -183,11 +185,16 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
         };
       });
 
+    const rawGps = { ...(st.store_gps || {}) };
+    const subscription = rawGps._subscription || null;
+    delete rawGps._subscription;
+
     return {
       id: st.id,
       inviteCode: st.invite_code,
       workplaceSize: st.workplace_size || 'under5',
-      storeGps: st.store_gps || {},
+      storeGps: rawGps,
+      subscription,
       employees: storeEmps,
       attendances: storeAtts,
       activeShifts
@@ -214,7 +221,10 @@ async function pushRootDataToSupabase(rootData) {
     id: st.id,
     invite_code: st.inviteCode,
     workplace_size: st.workplaceSize || 'under5',
-    store_gps: st.storeGps || {},
+    store_gps: {
+      ...(st.storeGps || {}),
+      _subscription: st.subscription || null
+    },
     updated_at: nowIso
   }));
 
@@ -242,6 +252,7 @@ async function pushRootDataToSupabase(rootData) {
         memo: e.memo || '',
         color_idx: Number(e.colorIdx) || 0,
         paid_dec: Boolean(e.paidDec),
+        access_blocked: Boolean(e.accessBlocked),
         contracts: Array.isArray(e.contracts) ? e.contracts : [],
         updated_at: nowIso
       });
@@ -412,6 +423,7 @@ export const StorageService = {
   subscribeRealtime(onChangeCallback) {
     const supabase = getSupabaseClient();
     if (!supabase) return null;
+    if (activeRealtimeChannel) return activeRealtimeChannel;
 
     let rtDebounce = null;
     const triggerRefresh = () => {
@@ -421,7 +433,7 @@ export const StorageService = {
       }, 450);
     };
 
-    const channel = supabase
+    activeRealtimeChannel = supabase
       .channel('albacheck-pro-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'stores' }, triggerRefresh)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'employees' }, triggerRefresh)
@@ -429,7 +441,7 @@ export const StorageService = {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'active_shifts' }, triggerRefresh)
       .subscribe();
 
-    return channel;
+    return activeRealtimeChannel;
   },
 
   resetRootData(onStatusChange) {

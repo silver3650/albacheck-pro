@@ -2,6 +2,68 @@ import { TODAY_STR, BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
 import { state, saveData, showToast } from '../state/store.js';
 import { fmtWon, getWeekKey } from '../utils/helpers.js';
 import { calculateMonthlyPayroll } from '../utils/laborEngine.js';
+import { getStoreSubscription, calcSubscriptionBilling } from './admin.js';
+
+function renderBossSubscriptionBanner(store) {
+  const banner = document.getElementById('boss-subscription-banner');
+  if (!banner || !store) return;
+
+  const sub = getStoreSubscription(store);
+  const billing = calcSubscriptionBilling(sub);
+
+  let expiryText = sub.plan === 'starter' ? '무기한 무료 이용' : '만료일 미지정';
+  let expiryBadgeCls = 'bg-slate-100 text-slate-600 border-slate-200';
+  let bannerBorderCls = 'border-slate-200 bg-white';
+
+  if (sub.expiresAt) {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const exp = new Date(`${sub.expiresAt}T00:00:00`);
+    const diffDays = Math.ceil((exp - today) / (1000 * 60 * 60 * 24));
+    if (diffDays < 0) {
+      expiryText = `⚠️ 구독 만료됨 (${sub.expiresAt})`;
+      expiryBadgeCls = 'bg-rose-100 text-rose-800 border-rose-300';
+      bannerBorderCls = 'border-rose-300 bg-rose-50/40';
+    } else if (diffDays <= 7) {
+      expiryText = `⏰ 만료 D-${diffDays} (${sub.expiresAt})`;
+      expiryBadgeCls = 'bg-amber-100 text-amber-900 border-amber-300';
+      bannerBorderCls = 'border-amber-300 bg-amber-50/40';
+    } else {
+      expiryText = `📅 만료일: ${sub.expiresAt}`;
+      expiryBadgeCls = 'bg-indigo-50 text-brand-800 border-indigo-200';
+    }
+  }
+
+  banner.className = `rounded-2xl border-2 px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5 ${bannerBorderCls}`;
+
+  const priceHtml = billing.basePrice === 0
+    ? `<span class="text-xs font-black text-slate-600">월 0원</span>`
+    : billing.hasPromo
+      ? `<span class="text-xs font-black text-brand-800 tabular-nums">월 ${fmtWon(billing.finalPrice)}</span> <span class="text-[11px] font-bold text-slate-400 line-through tabular-nums">${fmtWon(billing.basePrice)}</span>`
+      : `<span class="text-xs font-black text-slate-900 tabular-nums">월 ${fmtWon(billing.basePrice)}</span>`;
+
+  const pendingReq = sub.pendingRequest;
+  const pendingHtml = pendingReq
+    ? `<span class="px-2 py-0.5 rounded-lg bg-amber-200 text-amber-950 border border-amber-400 text-[11px] font-black">⏳ ${String(pendingReq.plan || '').toUpperCase()} (${pendingReq.months || 1}개월) 신청 대기</span>`
+    : '';
+
+  banner.innerHTML = `
+    <div class="flex flex-wrap items-center gap-2 min-w-0">
+      <span class="text-[11px] font-black text-slate-500">이용 중인 플랜</span>
+      <span class="px-2.5 py-0.5 rounded-lg border text-xs font-black ${billing.planInfo.badgeCls}">${billing.planInfo.label}</span>
+      ${priceHtml}
+      ${billing.hasPromo ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-black">${billing.promoBadge}</span>` : ''}
+      ${sub.promoNote ? `<span class="text-[11px] font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-200 truncate max-w-[240px]" title="${sub.promoNote}">🎁 ${sub.promoNote}</span>` : ''}
+      ${pendingHtml}
+    </div>
+    <div class="flex flex-wrap items-center gap-2 shrink-0">
+      <span class="px-2.5 py-1 rounded-xl border text-[11px] font-black ${expiryBadgeCls}">${expiryText}</span>
+      <button type="button" onclick="openBossSubRequestModal()" class="px-3 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black shadow-sm transition-colors">
+        ${pendingReq ? '📩 신청내역 확인' : sub.plan === 'starter' ? '🚀 구독 신청' : '⚙️ 플랜 변경'}
+      </button>
+    </div>
+  `;
+}
 
 export function toggleEmpPaidStatus(empId, renderAll) {
   const emp = state.appData.employees.find(e => e.id === empId);
@@ -27,6 +89,7 @@ export function renderDashboard(pendingList) {
   document.getElementById('dash-worker').classList.toggle('hidden', isBoss);
 
   if (isBoss) {
+    renderBossSubscriptionBanner(state.appData);
     const g = state.appData.storeGps;
     const bizInfo = BUSINESS_REQUIRED_DOCS[g.bizType || 'food'] || BUSINESS_REQUIRED_DOCS.food;
     document.getElementById('dash-store-heading').textContent = `${g.name}`;
@@ -115,30 +178,77 @@ export function renderDashboard(pendingList) {
     });
     document.getElementById('kpi-today-workers').textContent = todayNames.length > 0 ? todayNames.join(', ') : '아직 출근 기록 없음';
 
+    // 현재 출근 중(미퇴근) 직원 강제 마감 섹션 렌더링
+    const activeEntries = Object.entries(state.appData.activeShifts || {});
+    const activeSec = document.getElementById('boss-active-shifts-section');
+    const activeListEl = document.getElementById('boss-active-shifts-list');
+    const activeCntEl = document.getElementById('active-shifts-count');
+    if (activeSec && activeListEl) {
+      activeSec.classList.toggle('hidden', activeEntries.length === 0);
+      if (activeCntEl) activeCntEl.textContent = `${activeEntries.length}명 근무중`;
+      activeListEl.innerHTML = activeEntries.map(([eidStr, shift]) => {
+        const emp = state.appData.employees.find(e => Number(e.id) === Number(eidStr));
+        if (!emp) return '';
+        const elapsedMin = Math.max(0, Math.floor((Date.now() - (shift.startTimestamp || Date.now())) / 60000));
+        const elapsedLabel = `${Math.floor(elapsedMin / 60)}시간 ${elapsedMin % 60}분 경과`;
+        return `
+          <div class="p-3.5 rounded-2xl bg-rose-50/70 border border-rose-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[11px] font-black animate-pulse">🟢 근무중</span>
+                <span class="font-black text-slate-900 text-sm">${emp.name}</span>
+                <span class="text-xs font-bold text-slate-500">(${emp.role})</span>
+              </div>
+              <div class="text-xs font-bold text-slate-700">
+                출근: <strong class="text-slate-900">${shift.date} ${shift.startTimeStr}</strong> (${elapsedLabel}) · 계약종료: <strong class="text-indigo-800">${emp.scheduledEnd}</strong>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-1.5 shrink-0">
+              <button type="button" onclick="quickForceCloseShift(${emp.id})" class="px-3 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">
+                ⚡ 계약종료(${emp.scheduledEnd}) 마감
+              </button>
+              <button type="button" onclick="openBossForceCloseModal(${emp.id})" class="px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black">
+                🔴 시각 지정 마감
+              </button>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
     document.getElementById('approval-section-count').textContent = `${pendingList.length}건 대기`;
     const appListEl = document.getElementById('boss-approval-list');
     if (pendingList.length === 0) {
-      appListEl.innerHTML = `<div class="py-5 text-center text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">승인 대기 중인 조기출근·연장근무 건이 없습니다.</div>`;
+      appListEl.innerHTML = `<div class="py-5 text-center text-xs font-bold text-slate-400 bg-slate-50 rounded-2xl border border-dashed border-slate-200">승인 대기 중인 조기출근·연장근무·누락 정정 건이 없습니다.</div>`;
     } else {
       appListEl.innerHTML = pendingList.map(rec => {
         const emp = state.appData.employees.find(e => e.id === rec.empId);
         if (!emp) return '';
+        const isCorrection = rec.source === 'CORRECTION';
         const extraTotal = (rec.earlyMin || 0) + (rec.lateMin || 0);
         return `
-          <div class="p-4 rounded-2xl bg-amber-50/70 border-2 border-amber-300 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div class="p-4 rounded-2xl ${isCorrection ? 'bg-indigo-50/70 border-2 border-indigo-300' : 'bg-amber-50/70 border-2 border-amber-300'} flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="px-2 py-0.5 rounded-lg bg-slate-900 text-amber-300 text-xs font-black">${rec.date}</span>
                 <span class="font-black text-slate-900 text-sm">${emp.name}</span>
-                <span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-black">+${extraTotal}분 감지</span>
+                ${isCorrection
+                  ? `<span class="px-2 py-0.5 rounded-lg bg-brand-600 text-white text-xs font-black">✍️ 출퇴근 누락 정정 요청</span>`
+                  : `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-xs font-black">+${extraTotal}분 감지</span>`
+                }
               </div>
-              <div class="text-xs font-bold text-slate-700">계약 <strong class="text-indigo-800">${rec.scheduledStart}~${rec.scheduledEnd}</strong> → 실제 GPS <strong class="text-rose-700">${rec.actualStart}~${rec.actualEnd}</strong></div>
+              <div class="text-xs font-bold text-slate-700">
+                ${isCorrection
+                  ? `요청 근무시간: <strong class="text-brand-800">${rec.actualStart}~${rec.actualEnd}</strong> <span class="text-slate-500">(승인 전 급여 미반영)</span>`
+                  : `계약 <strong class="text-indigo-800">${rec.scheduledStart}~${rec.scheduledEnd}</strong> → 실제 GPS <strong class="text-rose-700">${rec.actualStart}~${rec.actualEnd}</strong>`
+                }
+              </div>
               <div class="text-xs font-semibold text-slate-600 bg-white/80 px-2.5 py-1 rounded-xl border border-amber-200">💬 ${rec.workerNote || '(사유 미입력)'}</div>
             </div>
             <div class="flex flex-wrap gap-1.5 shrink-0">
-              <button onclick="approveAttendanceFull(${rec.id})" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">✅ 전체 인정</button>
+              <button onclick="approveAttendanceFull(${rec.id})" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-black">✅ ${isCorrection ? '정정 승인' : '전체 인정'}</button>
               <button onclick="openPartialApproveModal(${rec.id})" class="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-black">⚙️ 일부 인정</button>
-              <button onclick="rejectAttendanceExtra(${rec.id})" class="px-3 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-black">❌ 미인정</button>
+              <button onclick="rejectAttendanceExtra(${rec.id})" class="px-3 py-2 rounded-xl bg-slate-200 text-slate-800 text-xs font-black">❌ ${isCorrection ? '반려' : '미인정'}</button>
             </div>
           </div>
         `;
@@ -195,7 +305,7 @@ export function renderDashboard(pendingList) {
     document.getElementById('wd-pending-list').innerHTML = myPending.map(rec => `
       <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 space-y-2">
         <div class="flex items-center justify-between text-xs font-black">
-          <span>${rec.date} · 실제 ${rec.actualStart}~${rec.actualEnd}</span>
+          <span>${rec.date} · ${rec.source === 'CORRECTION' ? '✍️ 누락 정정 요청' : '실제'} ${rec.actualStart}~${rec.actualEnd}</span>
           <span class="px-2 py-0.5 rounded bg-amber-200 text-amber-950">승인 대기</span>
         </div>
         <div class="flex gap-2">

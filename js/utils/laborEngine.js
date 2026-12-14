@@ -58,6 +58,10 @@ export function makeAtt(id, empId, date, actualStart, actualEnd, schedStart, sch
 
 export function analyzeAttendance(rec) {
   if (rec.absent) return { stayHours: 0, netHours: 0, overtimeHours: 0, nightHours: 0 };
+  // 출퇴근 누락 정정 요청(CORRECTION)은 사장님 승인 전·반려 시 급여에 반영하지 않음
+  if (rec.source === 'CORRECTION' && (rec.approvalStatus === 'pending' || rec.approvalStatus === 'rejected')) {
+    return { stayHours: 0, netHours: 0, overtimeHours: 0, nightHours: 0 };
+  }
   const stayHours = calcStayHours(rec.approvedStart, rec.approvedEnd);
   const netHours = Math.max(0, stayHours - (rec.breakMin || 0) / 60);
   const overtimeHours = Math.max(0, netHours - 8);
@@ -79,8 +83,15 @@ export function getApprovalStatusBadge(rec) {
   if (rec.approvalStatus === 'pending') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-amber-200 text-amber-950 border border-amber-400">⏳ 승인대기</span>`;
   if (rec.approvalStatus === 'approved_full') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">✅ 전체인정</span>`;
   if (rec.approvalStatus === 'approved_partial') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-indigo-100 text-indigo-800 border border-indigo-300">⚙️ 일부인정</span>`;
-  if (rec.approvalStatus === 'rejected') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-200 text-slate-700 border border-slate-300">❌ 초과미인정</span>`;
+  if (rec.approvalStatus === 'rejected') return `<span class="px-2 py-0.5 rounded-md text-[10px] font-black bg-slate-200 text-slate-700 border border-slate-300">❌ ${rec.source === 'CORRECTION' ? '정정반려' : '초과미인정'}</span>`;
   return '';
+}
+
+export function getAttendanceSourceBadge(source) {
+  if (source === 'GPS') return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-emerald-50 text-emerald-800 border border-emerald-200">📍GPS</span>`;
+  if (source === 'CORRECTION') return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-amber-50 text-amber-900 border border-amber-300">✍️정정요청</span>`;
+  if (source === 'FORCE_CLOSE') return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-rose-50 text-rose-800 border border-rose-200">🔴강제마감</span>`;
+  return `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-black bg-slate-100 text-slate-600 border border-slate-200">✍️수동입력</span>`;
 }
 
 export function calculateMonthlyPayroll(storeData, emp, year, month) {

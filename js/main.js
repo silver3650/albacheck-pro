@@ -1,22 +1,57 @@
 import { state, syncCurrentStoreRef, loadData, saveData, initCloudSync, scrollToPageTop, showToast } from './state/store.js';
-import { getEmpDisplayInfo } from './utils/helpers.js';
+import { getEmpDisplayInfo, formatPhoneInput } from './utils/helpers.js';
 import { setGpsSimMode, updateGpsWidgetVisibility, handleGpsClockIn, handleGpsClockOut, handleSimulateEarlyClockOut, handleSimulate4hClockOut, updateLiveTimerTick } from './ui/gps.js';
 import { toggleEmpPaidStatus, updateWorkerNote, renderDashboard } from './ui/dashboard.js';
 import { changeCalendarMonth, goCalendarToday, setCalFilterEmp, selectCalendarDate, renderCalendar, resetCalendarInlineForm, onCifEmpChange, onCifTimeChange, updateCifPreview, handleCalendarInlineSubmit, editCalendarRecord, deleteCalendarRecord } from './ui/calendar.js';
-import { renderEmployeesTab, openEmployeeModal, closeEmployeeModal, checkModalMinWage, handleContractUpload, removeTempContract, saveEmployeeForm, deleteCurrentEmployee, openEmployeeContractViewer, openTempContractViewer, closeImageViewer } from './ui/employees.js';
+import { renderEmployeesTab, openEmployeeModal, closeEmployeeModal, checkModalMinWage, handleContractUpload, removeTempContract, saveEmployeeForm, deleteCurrentEmployee, toggleEmployeeAccessBlock, openEmployeeContractViewer, openTempContractViewer, closeImageViewer } from './ui/employees.js';
 import { renderPayrollTab, renderTaxTab, changeEmpTaxType, openPayslipModal, closePayslipModal } from './ui/payrollTax.js';
 import { updateGuideSubTabUI, syncSimHours, syncSimCoreHours, setSimModel, renderHiringSimulator, setGuideCategory, onGuideSearchInput, toggleGuideItem, expandAllGuideItems, renderGuideWiki } from './ui/guide.js';
-import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, enterDemoAsBoss, shouldShowOnboardingOnBoot, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
+import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, openBossSubRequestModal, closeBossSubRequestModal, updateBossSubRequestPreview, submitBossSubRequest, cancelBossSubRequest, openPlanGuideModal, closePlanGuideModal, selectPlanFromGuide, enterDemoAsBoss, shouldShowOnboardingOnBoot, logoutUser, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openWorkerCorrectionModal, closeWorkerCorrectionModal, submitWorkerCorrection, quickForceCloseShift, openBossForceCloseModal, closeBossForceCloseModal, submitBossForceClose, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
+import { isAdminAuthenticated, returnToAdminFromInspect } from './ui/admin.js';
 
 const BOSS_ONLY_TABS = ['payroll', 'tax', 'guide', 'more'];
 
+/**
+ * 현재 로그인한 알바생이 퇴사(접속 차단) 상태인지 확인
+ */
+function isCurrentWorkerBlocked() {
+  if (state.uiState.authRole !== 'worker') return false;
+  const authEmp = state.appData?.employees?.find(e => Number(e.id) === Number(state.uiState.authWorkerId));
+  return Boolean(authEmp && authEmp.accessBlocked);
+}
+
+/**
+ * 퇴사(차단) 처리된 알바생이면 매장 데이터 화면을 모두 숨기고 차단 안내 화면만 표시
+ */
+function applyBlockedWorkerGuard() {
+  const blocked = isCurrentWorkerBlocked();
+  const blockedSec = document.getElementById('worker-blocked-screen');
+  if (blockedSec) {
+    blockedSec.classList.toggle('hidden', !blocked);
+    if (blocked && state.appData) {
+      const nameEl = document.getElementById('blocked-store-name');
+      const titleEl = document.getElementById('blocked-store-title');
+      if (nameEl) nameEl.textContent = state.appData.storeGps.name;
+      if (titleEl) titleEl.textContent = `[${state.appData.storeGps.name}] 매장 접속이 차단되었습니다`;
+    }
+  }
+  if (blocked) {
+    document.getElementById('worker-gps-widget')?.classList.add('hidden');
+    document.getElementById('worker-selector-bar')?.classList.add('hidden');
+    document.querySelectorAll('.tab-content').forEach(sec => sec.classList.add('hidden'));
+  }
+  return blocked;
+}
+
+/**
+ * 역할(사장님 vs 알바생)에 따라 사장님 전용 메뉴(급여·세무·노무가이드·전체메뉴) 노출 제어
+ */
 function applyRoleMenuVisibility(isBossView) {
-  document.querySelectorAll('.nav-btn-pc, .nav-btn-mobile, .boss-only-nav').forEach(el => {
-    const isBossOnly = el.classList.contains('boss-only-nav') || BOSS_ONLY_TABS.includes(el.dataset.tab);
+  document.querySelectorAll('.nav-btn-pc, .nav-btn-mobile').forEach(btn => {
+    const isBossOnly = BOSS_ONLY_TABS.includes(btn.dataset.tab) || btn.classList.contains('boss-only-nav');
     if (isBossOnly) {
-      el.classList.add('boss-only-nav');
-      el.classList.toggle('hidden', !isBossView);
-      el.style.display = isBossView ? '' : 'none';
+      btn.classList.toggle('hidden', !isBossView);
+      btn.style.display = isBossView ? '' : 'none';
     }
   });
 }
@@ -80,6 +115,7 @@ export function renderAll() {
   renderTaxTab();
   renderHiringSimulator();
   renderGuideWiki();
+  applyBlockedWorkerGuard();
 }
 
 export function switchActiveStore(storeId) {
@@ -117,7 +153,6 @@ export function switchMode(mode) {
   document.getElementById('header-role-icon').textContent = isBossAccount ? '👔' : '🙋‍♂️';
   document.getElementById('header-user-badge').textContent = isBossAccount ? '사장님 계정' : `${authEmp ? authEmp.name : '알바생'}님`;
 
-  // 사업장 규모(5인 미만/이상) 및 초기화 버튼은 오직 사장님 뷰에서만 노출
   const wpSizeEl = document.getElementById('header-workplace-size');
   if (wpSizeEl) {
     wpSizeEl.classList.toggle('lg:flex', isBossView);
@@ -130,7 +165,6 @@ export function switchMode(mode) {
     resetBtn.classList.add('hidden');
   }
 
-  // 상단 매장 전환기(사장님 뷰 전용) vs 소속 매장 배지(알바생 뷰 전용)
   const bSwitcher = document.getElementById('boss-store-switcher');
   const wStoreBadge = document.getElementById('worker-store-badge');
   if (bSwitcher) { bSwitcher.classList.toggle('sm:flex', isBossView); bSwitcher.classList.add('hidden'); }
@@ -182,10 +216,16 @@ export function switchMode(mode) {
   }
 
   if (!isBossView && ['payroll', 'tax', 'guide'].includes(state.uiState.activeTab)) {
-    switchTab('dashboard');
+    state.uiState.activeTab = 'dashboard';
   }
+
   resetCalendarInlineForm();
   renderAll();
+  if (!applyBlockedWorkerGuard()) {
+    document.querySelectorAll('.tab-content').forEach(sec => {
+      sec.classList.toggle('hidden', sec.id !== `tab-${state.uiState.activeTab}`);
+    });
+  }
   scrollToPageTop();
 }
 
@@ -196,6 +236,10 @@ export function onWorkerModeSelectChange(val) {
 }
 
 export function switchTab(tabName) {
+  if (applyBlockedWorkerGuard()) {
+    showToast('🚫 퇴사 처리된 매장의 메뉴에는 접근할 수 없습니다.', 'warning');
+    return;
+  }
   const isBossView = state.uiState.authRole === 'boss' && state.uiState.mode === 'boss';
   if (!isBossView && ['payroll', 'tax', 'guide'].includes(tabName)) {
     tabName = 'dashboard';
@@ -244,12 +288,22 @@ export function openGuideSubTab(sub) {
 }
 
 Object.assign(window, {
+  formatPhoneInput,
   openOnboardingPage,
   closeOnboardingPage,
   startBossKakaoSignup,
   backToOnboardingStep1,
   submitOnboardingStoreCreate: (e) => submitOnboardingStoreCreate(e, switchMode),
+  openBossSubRequestModal,
+  closeBossSubRequestModal,
+  updateBossSubRequestPreview,
+  submitBossSubRequest: (e) => submitBossSubRequest(e, renderAll),
+  cancelBossSubRequest: () => cancelBossSubRequest(renderAll),
+  openPlanGuideModal,
+  closePlanGuideModal,
+  selectPlanFromGuide,
   enterDemoAsBoss: () => enterDemoAsBoss(switchMode),
+  logoutUser,
   switchActiveStore,
   setWorkplaceSize,
   switchMode,
@@ -283,6 +337,13 @@ Object.assign(window, {
   fillDemoBizLicenseOcr,
   approveAttendanceFull: (attId) => approveAttendanceFull(attId, renderAll),
   rejectAttendanceExtra: (attId) => rejectAttendanceExtra(attId, renderAll),
+  openWorkerCorrectionModal,
+  closeWorkerCorrectionModal,
+  submitWorkerCorrection: (e) => submitWorkerCorrection(e, renderAll),
+  quickForceCloseShift: (empId) => quickForceCloseShift(empId, renderAll),
+  openBossForceCloseModal,
+  closeBossForceCloseModal,
+  submitBossForceClose: (e) => submitBossForceClose(e, renderAll),
   openPartialApproveModal,
   closePartialApproveModal,
   applyQuickPartial,
@@ -314,6 +375,7 @@ Object.assign(window, {
   removeTempContract,
   saveEmployeeForm: (e) => saveEmployeeForm(e, renderAll),
   deleteCurrentEmployee: () => deleteCurrentEmployee(renderAll),
+  toggleEmployeeAccessBlock: (empId) => toggleEmployeeAccessBlock(empId, renderAll),
   openEmployeeContractViewer,
   openTempContractViewer,
   closeImageViewer,
@@ -331,22 +393,56 @@ Object.assign(window, {
   expandAllGuideItems,
   openResetConfirm,
   closeResetConfirm,
-  executeResetData: () => executeResetData(switchMode)
+  executeResetData: () => executeResetData(switchMode),
+  returnToAdminFromInspect
 });
+
+function applyAdminInspectFromUrl() {
+  const params = new URLSearchParams(window.location.search);
+  const inspectStoreId = params.get('inspectStore');
+  const inspectTab = params.get('tab') || 'dashboard';
+  if (!inspectStoreId || !isAdminAuthenticated()) return false;
+
+  const targetStore = state.rootData?.stores?.find(s => s.id === inspectStoreId);
+  if (!targetStore) return false;
+
+  state.rootData.activeStoreId = targetStore.id;
+  state.uiState.authRole = 'boss';
+  state.uiState.calFilterEmpId = 'all';
+  if (targetStore.employees?.length > 0) {
+    state.uiState.selectedWorkerId = targetStore.employees[0].id;
+  }
+  syncCurrentStoreRef();
+  closeOnboardingPage();
+
+  const banner = document.getElementById('admin-inspect-banner');
+  const label = document.getElementById('admin-inspect-store-name');
+  if (label) label.textContent = targetStore.storeGps?.name || targetStore.id;
+  if (banner) banner.classList.remove('hidden');
+
+  switchMode('boss');
+  switchTab(inspectTab);
+  return true;
+}
 
 function initApp() {
   try {
     loadData();
-    switchMode('boss');
-    if (shouldShowOnboardingOnBoot()) {
-      openOnboardingPage();
+    const enteredInspect = applyAdminInspectFromUrl();
+    if (!enteredInspect) {
+      switchMode('boss');
+      if (shouldShowOnboardingOnBoot()) {
+        openOnboardingPage();
+      }
     }
     if (state.liveTimerInterval) clearInterval(state.liveTimerInterval);
     state.liveTimerInterval = setInterval(updateLiveTimerTick, 1000);
 
     // Supabase 클라우드 DB 비동기 초기 동기화 및 Realtime 구독
     initCloudSync(() => {
-      renderAll();
+      if (!applyAdminInspectFromUrl()) {
+        renderAll();
+      }
     });
   } catch (err) {
     console.error('Initialization error:', err);

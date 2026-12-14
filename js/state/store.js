@@ -87,7 +87,8 @@ export async function initCloudSync(onRemoteUpdated) {
   } catch (err) {
     console.error('Supabase 초기 연동 실패:', err);
     updateCloudBadge('error');
-    showToast('⚠️ Supabase 연결 실패: SQL 스키마 또는 API 키를 확인해 주세요. (로컬 모드로 계속 동작)', 'warning');
+    const detail = err?.message || err?.details || 'SQL 스키마 또는 API 키를 확인해 주세요.';
+    showToast(`⚠️ Supabase 연결 실패: ${detail}`, 'warning');
     return false;
   }
 }
