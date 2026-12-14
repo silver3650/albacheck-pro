@@ -6,6 +6,7 @@ import { makeAtt } from '../utils/laborEngine.js';
 
 let tempBizLicenseDataUrl = null;
 const ONBOARDED_KEY = 'albacheck_pro_onboarded_v1';
+const WORKER_DEVICE_INVITE_KEY = 'albacheck_pro_worker_invite_code_v1';
 
 // =========================================================================
 // 사업자등록증 OCR 파싱 및 자동매핑
@@ -269,14 +270,69 @@ export function fillDemoBizLicenseOcr(prefix = 'sg') {
 }
 
 // =========================================================================
-// 전용 가입 페이지 (사장님 카카오톡 간편가입 & 첫 매장 생성)
+// 전용 가입 페이지 (사장님 카카오톡 간편가입 & 알바생 전용 시작 화면)
 // =========================================================================
-export function openOnboardingPage() {
+export function openOnboardingPage(workerOnlyStore = null) {
   tempBizLicenseDataUrl = null;
   document.getElementById('ob-step-1')?.classList.remove('hidden');
   document.getElementById('ob-step-2')?.classList.add('hidden');
   const ocrBox = document.getElementById('ob-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
+
+  // 알바생 전용 기기/로그아웃 상태인지 판별
+  const savedWorkerInviteCode = localStorage.getItem(WORKER_DEVICE_INVITE_KEY);
+  const resolvedWorkerStore = workerOnlyStore || (savedWorkerInviteCode ? findStoreByInviteCode(savedWorkerInviteCode) : null);
+  const isWorkerOnly = Boolean(resolvedWorkerStore || savedWorkerInviteCode);
+
+  const badgeEl = document.getElementById('ob-top-badge');
+  const titleEl = document.getElementById('ob-main-title');
+  const descEl = document.getElementById('ob-main-desc');
+  const bossBtn = document.getElementById('btn-ob-boss-signup');
+  const workerBtn = document.getElementById('btn-ob-worker-start');
+  const featureEl = document.getElementById('ob-feature-list');
+  const demoWrap = document.getElementById('ob-demo-wrap');
+
+  if (isWorkerOnly) {
+    const storeName = resolvedWorkerStore?.storeGps?.name || '소속 근무지';
+    if (badgeEl) badgeEl.textContent = `🏪 ${storeName} · 알바생 전용`;
+    if (titleEl) titleEl.textContent = `${storeName} 알바체크`;
+    if (descEl) {
+      descEl.innerHTML = `사장님이 보내주신 초대 매장으로 바로 연결됩니다.<br/><strong>카카오톡 간편 인증</strong>으로 출퇴근과 급여를 확인하세요.`;
+    }
+    bossBtn?.classList.add('hidden');
+    demoWrap?.classList.add('hidden');
+    if (workerBtn) {
+      workerBtn.className = 'w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2';
+      workerBtn.innerHTML = `<i class="fa-solid fa-comment text-lg"></i> ${storeName} 알바생 로그인 · 시작하기`;
+    }
+    if (featureEl) {
+      featureEl.innerHTML = `
+        <div>✅ 매장 반경 내 스마트폰 1초 GPS 출근·퇴근 체크</div>
+        <div>✅ 내 근무 캘린더와 이번 주 주휴수당 달성 현황 실시간 확인</div>
+        <div>✅ 월별 예상 실수령액과 법정 임금명세서·근로계약서 열람</div>
+      `;
+    }
+  } else {
+    if (badgeEl) badgeEl.textContent = '2026 근로기준법 · 주휴수당 · 4대보험';
+    if (titleEl) titleEl.textContent = '알바체크 PRO 시작하기';
+    if (descEl) {
+      descEl.innerHTML = `복잡한 절차 없이 <strong>카카오톡 3초 가입</strong> 후<br/>사업자등록증 사진 한 장으로 매장을 바로 개설하세요.`;
+    }
+    bossBtn?.classList.remove('hidden');
+    demoWrap?.classList.remove('hidden');
+    if (workerBtn) {
+      workerBtn.className = 'w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2';
+      workerBtn.innerHTML = `🙋‍♂️ 알바생 초대링크로 시작하기`;
+    }
+    if (featureEl) {
+      featureEl.innerHTML = `
+        <div>✅ GPS 반경 내 출퇴근 & 미협의 조기출근 자동 제한</div>
+        <div>✅ 주 15시간 주휴수당·4대보험·임금명세서 원클릭</div>
+        <div>✅ 업종별 필수서류(근로계약서·보건증) 자동 압축보관</div>
+      `;
+    }
+  }
+
   const page = document.getElementById('onboarding-page');
   if (page) {
     page.classList.remove('hidden');
@@ -609,6 +665,15 @@ export function logoutUser() {
   if (now - lastLogoutAt < 500) return;
   lastLogoutAt = now;
 
+  // 로그아웃 직전 역할이 알바생이었는지 기억해 사장님 가입 화면 노출 방지
+  const wasWorker = state.uiState.authRole === 'worker';
+  const lastWorkerStore = wasWorker ? state.appData : null;
+  if (wasWorker && lastWorkerStore?.inviteCode) {
+    try {
+      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, lastWorkerStore.inviteCode);
+    } catch (e) { /* ignore */ }
+  }
+
   try {
     localStorage.removeItem(ONBOARDED_KEY);
   } catch (e) {
@@ -629,9 +694,9 @@ export function logoutUser() {
   }
 
   state.uiState.authRole = 'guest';
-  openOnboardingPage();
+  openOnboardingPage(lastWorkerStore);
   window.scrollTo({ top: 0, behavior: 'instant' });
-  showToast('🚪 로그아웃되었습니다. 다시 로그인하거나 가입해 주세요.', 'info');
+  showToast('🚪 로그아웃되었습니다. 다시 로그인해 주세요.', 'info');
 }
 
 // =========================================================================
@@ -701,6 +766,11 @@ export function loginAsWorker(storeId, empId, switchMode) {
   if (!targetStore || !emp) return;
 
   localStorage.setItem(ONBOARDED_KEY, '1');
+  if (targetStore.inviteCode) {
+    try {
+      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, targetStore.inviteCode);
+    } catch (e) { /* ignore */ }
+  }
   state.uiState.authRole = 'worker';
   state.uiState.authStoreId = targetStore.id;
   state.uiState.authWorkerId = emp.id;
@@ -758,7 +828,8 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
   closeAuthGateModal();
   closeOnboardingPage();
 
-  const urlCode = inviteCodeOverride || getInviteCodeFromUrl();
+  const savedCode = localStorage.getItem(WORKER_DEVICE_INVITE_KEY);
+  const urlCode = inviteCodeOverride || getInviteCodeFromUrl() || savedCode;
   const matchedStore = findStoreByInviteCode(urlCode);
   const sel = document.getElementById('inv-store-select');
   const selectWrap = document.getElementById('inv-store-select-wrap');
@@ -767,6 +838,9 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
   const cancelBtn = document.getElementById('btn-cancel-invite-modal');
 
   if (matchedStore) {
+    try {
+      localStorage.setItem(WORKER_DEVICE_INVITE_KEY, matchedStore.inviteCode);
+    } catch (e) { /* ignore */ }
     // 초대코드로 접속한 경우: 해당 매장 1곳만 고정 표시하고 다른 매장 선택·닫기 차단
     lockedInviteStoreId = matchedStore.id;
     if (sel) {

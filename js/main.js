@@ -153,6 +153,12 @@ export function switchMode(mode) {
   document.getElementById('header-role-icon').textContent = isBossAccount ? '👔' : '🙋‍♂️';
   document.getElementById('header-user-badge').textContent = isBossAccount ? '사장님 계정' : `${authEmp ? authEmp.name : '알바생'}님`;
 
+  // 알바생 로그인 시 계정전환(사장님 계정 접근) 버튼 완전 숨김
+  const authGateBtn = document.getElementById('btn-header-auth-gate');
+  if (authGateBtn) {
+    authGateBtn.classList.toggle('hidden', !isBossAccount);
+  }
+
   const wpSizeEl = document.getElementById('header-workplace-size');
   if (wpSizeEl) {
     wpSizeEl.classList.toggle('lg:flex', isBossView);
@@ -424,6 +430,9 @@ function applyInviteLinkEntryFromUrl() {
   if (!inviteCode) return false;
 
   // 초대링크로 들어온 경우 기존 사장님 세션을 차단하고 알바생 전용 상태로 전환
+  try {
+    localStorage.setItem('albacheck_pro_worker_invite_code_v1', inviteCode);
+  } catch (e) { /* ignore */ }
   state.uiState.authRole = 'guest';
   closeOnboardingPage();
 
