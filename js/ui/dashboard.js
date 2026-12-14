@@ -5,11 +5,13 @@ import { calculateMonthlyPayroll } from '../utils/laborEngine.js';
 import { getStoreSubscription, calcSubscriptionBilling } from './admin.js';
 
 /**
- * 사장님 대시보드 상단 및 모바일 전체메뉴 드로어 내 구독 플랜 배너 렌더링
+ * 사장님 대시보드 상단(PC) 및 모바일 전체메뉴 드로어 내 구독 플랜 배너 렌더링
  */
 function renderBossSubscriptionBanner(store) {
+  if (!store) return;
   const banner = document.getElementById('boss-subscription-banner');
-  if (!banner || !store) return;
+  const drawerSubCard = document.getElementById('mobile-drawer-sub-card');
+  if (!banner && !drawerSubCard) return;
 
   const sub = getStoreSubscription(store);
   const billing = calcSubscriptionBilling(sub);
@@ -37,8 +39,6 @@ function renderBossSubscriptionBanner(store) {
     }
   }
 
-  banner.className = `hidden sm:flex rounded-2xl border-2 px-4 py-3 shadow-sm flex-wrap items-center justify-between gap-2.5 ${bannerBorderCls}`;
-
   const priceHtml = billing.basePrice === 0
     ? `<span class="text-xs font-black text-slate-600">월 0원</span>`
     : billing.hasPromo
@@ -50,42 +50,48 @@ function renderBossSubscriptionBanner(store) {
     ? `<span class="px-2 py-0.5 rounded-lg bg-amber-200 text-amber-950 border border-amber-400 text-[11px] font-black">⏳ ${String(pendingReq.plan || '').toUpperCase()} (${pendingReq.months || 1}개월) 신청 대기</span>`
     : '';
 
-  banner.innerHTML = `
-    <div class="flex flex-wrap items-center gap-2 min-w-0">
-      <span class="text-[11px] font-black text-slate-500">이용 중인 플랜</span>
-      <span class="px-2.5 py-0.5 rounded-lg border text-xs font-black ${billing.planInfo.badgeCls}">${billing.planInfo.label}</span>
-      ${priceHtml}
-      ${billing.hasPromo ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-black">${billing.promoBadge}</span>` : ''}
-      ${sub.promoNote ? `<span class="text-[11px] font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-200 truncate max-w-[240px]" title="${sub.promoNote}">🎁 ${sub.promoNote}</span>` : ''}
-      ${pendingHtml}
-    </div>
-    <div class="flex flex-wrap items-center gap-2 shrink-0">
-      <span class="px-2.5 py-1 rounded-xl border text-[11px] font-black ${expiryBadgeCls}">${expiryText}</span>
-      <button type="button" onclick="openBossSubRequestModal()" class="px-3 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black shadow-sm transition-colors">
-        ${pendingReq ? '📩 신청내역 확인' : sub.plan === 'starter' ? '🚀 구독 신청' : '⚙️ 플랜 변경'}
-      </button>
-    </div>
-  `;
-
-  // 모바일 전체메뉴 드로어 내 구독 플랜 카드 동기화
-  const drawerSubCard = document.getElementById('mobile-drawer-sub-card');
-  if (drawerSubCard) {
-    drawerSubCard.innerHTML = `
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-          <span class="text-[11px] font-black text-slate-500">이용 플랜</span>
-          <span class="px-2 py-0.5 rounded-lg border text-xs font-black ${billing.planInfo.badgeCls}">${billing.planInfo.label}</span>
-          ${priceHtml}
-          ${billing.hasPromo ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black">${billing.promoBadge}</span>` : ''}
-        </div>
-        <button type="button" onclick="closeMobileMoreDrawer(); openBossSubRequestModal()" class="px-2.5 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black shrink-0 shadow-sm">
-          ${pendingReq ? '📩 신청확인' : sub.plan === 'starter' ? '🚀 구독신청' : '⚙️ 변경'}
+  if (banner) {
+    banner.className = `hidden md:flex rounded-2xl border-2 px-4 py-3 shadow-sm flex-wrap items-center justify-between gap-2.5 ${bannerBorderCls}`;
+    banner.innerHTML = `
+      <div class="flex flex-wrap items-center gap-2 min-w-0">
+        <span class="text-[11px] font-black text-slate-500">이용 중인 플랜</span>
+        <span class="px-2.5 py-0.5 rounded-lg border text-xs font-black ${billing.planInfo.badgeCls}">${billing.planInfo.label}</span>
+        ${priceHtml}
+        ${billing.hasPromo ? `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-black">${billing.promoBadge}</span>` : ''}
+        ${sub.promoNote ? `<span class="text-[11px] font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-200 truncate max-w-[240px]" title="${sub.promoNote}">🎁 ${sub.promoNote}</span>` : ''}
+        ${pendingHtml}
+      </div>
+      <div class="flex flex-wrap items-center gap-2 shrink-0">
+        <span class="px-2.5 py-1 rounded-xl border text-[11px] font-black ${expiryBadgeCls}">${expiryText}</span>
+        <button type="button" onclick="openBossSubRequestModal()" class="px-3 py-1 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-black shadow-sm transition-colors">
+          ${pendingReq ? '📩 신청내역 확인' : sub.plan === 'starter' ? '🚀 구독 신청' : '⚙️ 플랜 변경'}
         </button>
       </div>
-      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-        <span class="px-2 py-0.5 rounded-lg border font-black ${expiryBadgeCls}">${expiryText}</span>
-        ${sub.promoNote ? `<span class="font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-200 truncate max-w-full">🎁 ${sub.promoNote}</span>` : ''}
+    `;
+  }
+
+  // 모바일 전체메뉴 드로어 내 구독 플랜 카드 동기화 (요금제 비교 · 구독 신청 · 플랜 변경)
+  if (drawerSubCard) {
+    drawerSubCard.className = `p-3.5 rounded-2xl border-2 space-y-2.5 shadow-sm ${bannerBorderCls}`;
+    drawerSubCard.innerHTML = `
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-black text-slate-500">💳 이용 중인 구독 플랜</span>
+        <span class="px-2 py-0.5 rounded-lg border text-[10px] font-black ${expiryBadgeCls}">${expiryText}</span>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        <span class="px-2.5 py-0.5 rounded-lg border text-xs font-black ${billing.planInfo.badgeCls}">${billing.planInfo.label}</span>
+        ${priceHtml}
+        ${billing.hasPromo ? `<span class="px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[10px] font-black">${billing.promoBadge}</span>` : ''}
+        ${sub.promoNote ? `<span class="text-[10px] font-bold text-amber-900 bg-amber-100/80 px-2 py-0.5 rounded-lg border border-amber-200 truncate max-w-full">🎁 ${sub.promoNote}</span>` : ''}
         ${pendingHtml}
+      </div>
+      <div class="grid grid-cols-2 gap-2 pt-0.5">
+        <button type="button" onclick="closeMobileMoreDrawer(); openPlanGuideModal('request')" class="py-2 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-800 text-xs font-black transition-colors">
+          📋 요금제 비교
+        </button>
+        <button type="button" onclick="closeMobileMoreDrawer(); openBossSubRequestModal()" class="py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shadow-sm transition-colors">
+          ${pendingReq ? '📩 신청내역 확인' : sub.plan === 'starter' ? '🚀 구독 신청' : '⚙️ 플랜 변경'}
+        </button>
       </div>
     `;
   }

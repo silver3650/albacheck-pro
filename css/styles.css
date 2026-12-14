@@ -40,6 +40,14 @@ body.worker-view #sidebar-store-card {
 display: none !important;
 }
 
+/* 모바일(< 768px) 홈 화면에서는 구독 플랜 배너와 매장 정보 카드를 숨기고 하단 전체메뉴에서 제공 */
+@media (max-width: 767px) {
+#boss-subscription-banner,
+#dash-boss-store-card {
+display: none !important;
+}
+}
+
 @media (max-width: 640px) {
 .cal-cell {
 min-height: 70px;

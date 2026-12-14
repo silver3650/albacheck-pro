@@ -935,6 +935,10 @@ export function selectPlanFromGuide(planChoice) {
     const sel = document.getElementById('ob-plan');
     if (sel) sel.value = planChoice;
   } else if (planGuideContext === 'request') {
+    const reqModal = document.getElementById('boss-sub-request-modal');
+    if (reqModal && reqModal.classList.contains('hidden')) {
+      openBossSubRequestModal();
+    }
     const sel = document.getElementById('bsr-plan');
     if (sel) sel.value = planChoice === 'pro_trial' ? 'pro' : planChoice;
     updateBossSubRequestPreview();
