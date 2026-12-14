@@ -120,3 +120,51 @@ export function formatPhoneInput(inputEl) {
   if (!inputEl) return;
   inputEl.value = formatKoreanPhone(inputEl.value);
 }
+
+/**
+ * 기기 로컬 시간대 기준 오늘 날짜('YYYY-MM-DD') 반환
+ */
+export function getTodayLocalStr(dateObj = new Date()) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * 기기 로컬 시간대 기준 현재 시각('HH:MM') 반환
+ */
+export function getCurrentTimeStr(dateObj = new Date()) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/**
+ * 기기 로컬 시간대 기준 현재 시각('HH:MM:SS') 반환
+ */
+export function getCurrentTimeWithSecStr(dateObj = new Date()) {
+  const d = dateObj instanceof Date ? dateObj : new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+}
+
+/**
+ * 'YYYY-MM-DD' -> '12/14(월)' 형식 반환
+ */
+export function formatKoreanDateLabel(dateStr) {
+  if (!dateStr || !dateStr.includes('-')) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, d || 1);
+  const dayNames = ['일', '월', '화', '수', '목', '금', '토'];
+  return `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${dayNames[dt.getDay()]})`;
+}
+
+/**
+ * 'YYYY-MM-DD' + 'HH:MM(:SS)' -> '12/14(월) 22:00:00' 형식 반환
+ */
+export function formatKoreanDateTimeLabel(dateStr, timeStr = '') {
+  const datePart = formatKoreanDateLabel(dateStr);
+  if (!timeStr || !timeStr.includes(':')) return datePart;
+  const parts = timeStr.split(':');
+  const hh = String(parts[0] || '00').padStart(2, '0');
+  const mm = String(parts[1] || '00').padStart(2, '0');
+  const ss = String(parts[2] !== undefined ? parts[2] : '00').padStart(2, '0');
+  return `${datePart} ${hh}:${mm}:${ss}`.trim();
+}

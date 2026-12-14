@@ -1,6 +1,14 @@
-import { TODAY_STR } from '../config/constants.js';
 import { state, saveData, showToast } from '../state/store.js';
-import { getKoreanHolidayName, getEmpDisplayInfo, getEmpColor, fmtWon, calcStayHours, calcLegalBreakMin } from '../utils/helpers.js';
+import {
+  getKoreanHolidayName,
+  getEmpDisplayInfo,
+  getEmpColor,
+  fmtWon,
+  calcStayHours,
+  calcLegalBreakMin,
+  getTodayLocalStr,
+  formatKoreanDateTimeLabel
+} from '../utils/helpers.js';
 import { computeCappedSchedule, makeAtt, analyzeAttendance, getApprovalStatusBadge, getAttendanceSourceBadge, calculateMonthlyPayroll } from '../utils/laborEngine.js';
 
 function isBossMode() {
@@ -15,9 +23,10 @@ export function changeCalendarMonth(delta) {
 }
 
 export function goCalendarToday() {
-  state.uiState.calYear = 2026;
-  state.uiState.calMonth = 12;
-  state.uiState.calSelectedDate = TODAY_STR;
+  const now = new Date();
+  state.uiState.calYear = now.getFullYear();
+  state.uiState.calMonth = now.getMonth() + 1;
+  state.uiState.calSelectedDate = getTodayLocalStr(now);
   resetCalendarInlineForm();
   renderCalendar();
 }
@@ -36,7 +45,14 @@ export function selectCalendarDate(dateStr) {
 export function renderCalendar() {
   const isBoss = isBossMode();
   const targetWorkerId = Number(state.uiState.selectedWorkerId);
+  const nowObj = new Date();
+  const todayStr = getTodayLocalStr(nowObj);
+
   document.getElementById('cal-month-label').textContent = `${state.uiState.calYear}.${String(state.uiState.calMonth).padStart(2, '0')}`;
+  const todayBtn = document.getElementById('btn-cal-today');
+  if (todayBtn) {
+    todayBtn.textContent = `오늘(${nowObj.getMonth() + 1}/${nowObj.getDate()})`;
+  }
   document.getElementById('btn-cal-store-gps').classList.toggle('hidden', !isBoss);
   document.getElementById('cal-boss-filter').classList.toggle('hidden', !isBoss);
   document.getElementById('cal-worker-summary').classList.toggle('hidden', isBoss);
@@ -72,7 +88,7 @@ export function renderCalendar() {
     if (dayNum < 1 || dayNum > daysInMonth) { gridEl.innerHTML += `<div class="cal-cell bg-slate-50/70 p-1.5"></div>`; continue; }
     const dateStr = `${state.uiState.calYear}-${String(state.uiState.calMonth).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
     const isSelected = state.uiState.calSelectedDate === dateStr;
-    const isToday = dateStr === TODAY_STR;
+    const isToday = dateStr === todayStr;
     const dow = i % 7;
     const holidayName = getKoreanHolidayName(dateStr);
     const isRedDay = dow === 0 || Boolean(holidayName);
@@ -159,8 +175,8 @@ export function renderCalendarDetailPanel() {
           ${r.absent
             ? `<div class="text-xs font-black text-rose-700">🚫 결근 처리</div>`
             : (r.source === 'CORRECTION' && (r.approvalStatus === 'pending' || r.approvalStatus === 'rejected'))
-              ? `<div class="text-xs font-bold text-amber-900">• 요청: <strong>${r.actualStart}~${r.actualEnd}</strong> (${r.approvalStatus === 'rejected' ? '반려됨 · 급여 미반영' : '사장님 승인 대기 중 · 0h'})</div>`
-              : `<div class="text-xs font-bold text-slate-700">• 인정: <strong class="text-slate-900">${r.approvedStart}~${r.approvedEnd}</strong> (실근로 <strong class="text-brand-700">${res.netHours.toFixed(1)}h</strong> · ${fmtWon(Math.round(res.netHours * emp.hourlyWage))})</div>`
+              ? `<div class="text-xs font-bold text-amber-900">• 요청: <strong>${formatKoreanDateTimeLabel(r.date, r.actualStart)} ~ ${formatKoreanDateTimeLabel(r.date, r.actualEnd)}</strong> (${r.approvalStatus === 'rejected' ? '반려됨 · 급여 미반영' : '사장님 승인 대기 중 · 0h'})</div>`
+              : `<div class="text-xs font-bold text-slate-700">• 인정: <strong class="text-slate-900">${formatKoreanDateTimeLabel(r.date, r.approvedStart)} ~ ${r.approvedEnd}</strong> (실근로 <strong class="text-brand-700">${res.netHours.toFixed(1)}h</strong> · ${fmtWon(Math.round(res.netHours * emp.hourlyWage))})</div>`
           }
           ${r.workerNote ? `<div class="text-[11px] font-semibold text-slate-500">💬 ${r.workerNote}</div>` : ''}
           ${isBoss && r.approvalStatus === 'pending' && !r.absent ? `

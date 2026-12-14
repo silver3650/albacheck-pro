@@ -1,6 +1,6 @@
-import { TODAY_STR, BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
+import { BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
 import { state, saveData, showToast } from '../state/store.js';
-import { fmtWon, getWeekKey } from '../utils/helpers.js';
+import { fmtWon, getWeekKey, getTodayLocalStr, formatKoreanDateTimeLabel } from '../utils/helpers.js';
 import { calculateMonthlyPayroll } from '../utils/laborEngine.js';
 import { getStoreSubscription, calcSubscriptionBilling } from './admin.js';
 
@@ -95,9 +95,17 @@ export function renderDashboard(pendingList) {
     document.getElementById('dash-store-heading').textContent = `${g.name}`;
     const bizBadge = document.getElementById('dash-store-biztype');
     if (bizBadge) bizBadge.textContent = bizInfo.label;
+    const sizeBadge = document.getElementById('dash-store-size-badge');
+    if (sizeBadge) {
+      const isOver5 = state.appData.workplaceSize === 'over5';
+      sizeBadge.textContent = isOver5 ? '5인 이상' : '5인 미만';
+      sizeBadge.className = isOver5
+        ? 'px-2.5 py-0.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-black transition-colors'
+        : 'px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-brand-700 text-white text-xs font-black transition-colors';
+    }
     document.getElementById('dash-store-bizno').textContent = g.bizNumber ? `사업자 ${g.bizNumber}` : `초대코드 ${state.appData.inviteCode}`;
     document.getElementById('dash-store-addr').textContent = `${g.address || '매장 주소 미등록'} · 대표 ${g.ownerName || '-'}`;
-    document.getElementById('dash-gps-btn-label').textContent = `매장정보·GPS (${g.radius}m)`;
+    document.getElementById('dash-gps-btn-label').textContent = `매장설정·GPS (${g.radius}m)`;
 
     let sumCost = 0, sumHoliday = 0, attachedCnt = 0;
     const tbody = document.getElementById('dash-emp-tbody');
@@ -167,12 +175,19 @@ export function renderDashboard(pendingList) {
     if (reqLabelEl) reqLabelEl.textContent = bizInfo.docs.map(d => d.name).join('·');
     document.getElementById('dash-missing-count').textContent = `${missing}명`;
 
+    const nowObj = new Date();
+    const todayStr = getTodayLocalStr(nowObj);
+    const kpiTodayLabel = document.getElementById('kpi-today-workers-label');
+    if (kpiTodayLabel) {
+      kpiTodayLabel.textContent = `오늘(${nowObj.getMonth() + 1}/${nowObj.getDate()}) 출근 현황`;
+    }
+
     const todayNames = [];
     Object.keys(state.appData.activeShifts || {}).forEach(eid => {
       const e = state.appData.employees.find(x => x.id === Number(eid));
       if (e) todayNames.push(`${e.name}(근무중)`);
     });
-    state.appData.attendances.filter(a => a.date === TODAY_STR && !a.absent).forEach(a => {
+    state.appData.attendances.filter(a => a.date === todayStr && !a.absent).forEach(a => {
       const e = state.appData.employees.find(x => x.id === a.empId);
       if (e && !todayNames.some(n => n.startsWith(e.name))) todayNames.push(`${e.name}(완료)`);
     });
@@ -200,7 +215,7 @@ export function renderDashboard(pendingList) {
                 <span class="text-xs font-bold text-slate-500">(${emp.role})</span>
               </div>
               <div class="text-xs font-bold text-slate-700">
-                출근: <strong class="text-slate-900">${shift.date} ${shift.startTimeStr}</strong> (${elapsedLabel}) · 계약종료: <strong class="text-indigo-800">${emp.scheduledEnd}</strong>
+                출근: <strong class="text-slate-900 tabular-nums">${formatKoreanDateTimeLabel(shift.date || todayStr, shift.startTimeSecStr || shift.startTimeStr)}</strong> (${elapsedLabel}) · 계약종료: <strong class="text-indigo-800">${emp.scheduledEnd}</strong>
               </div>
             </div>
             <div class="flex flex-wrap gap-1.5 shrink-0">
@@ -274,7 +289,7 @@ export function renderDashboard(pendingList) {
     }
 
     if (isHolidayEligibleContract) {
-      const curWkKey = getWeekKey(TODAY_STR);
+      const curWkKey = getWeekKey(getTodayLocalStr());
       const wk = calc.weeks[curWkKey] || { netHours: 0, hasAbsent: false };
       const pct = Math.min(100, Math.round((wk.netHours / 15) * 100));
       document.getElementById('wd-week-hours').textContent = `${wk.netHours.toFixed(1)}시간 / 15시간`;

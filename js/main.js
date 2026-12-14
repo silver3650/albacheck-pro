@@ -205,12 +205,6 @@ function switchMode(mode) {
   document.body.classList.toggle('boss-view', isBossView);
   document.body.classList.toggle('worker-view', !isBossView);
 
-  const wpSizeEl = document.getElementById('header-workplace-size');
-  if (wpSizeEl) {
-    wpSizeEl.classList.toggle('hidden', !isBossAccount);
-    wpSizeEl.style.display = isBossAccount ? '' : 'none';
-  }
-
   const resetBtn = document.getElementById('btn-header-reset');
   if (resetBtn) {
     resetBtn.classList.toggle('sm:flex', isBossAccount);
@@ -479,12 +473,10 @@ function renderAll() {
   }
 
   const isOver5 = state.appData.workplaceSize === 'over5';
-  ['', '-m'].forEach(suffix => {
-    const uBtn = document.getElementById(`btn-size-under5${suffix}`);
-    const oBtn = document.getElementById(`btn-size-over5${suffix}`);
-    if (uBtn) uBtn.className = !isOver5 ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600';
-    if (oBtn) oBtn.className = isOver5 ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600';
-  });
+  const uBtn = document.getElementById('btn-size-under5-m');
+  const oBtn = document.getElementById('btn-size-over5-m');
+  if (uBtn) uBtn.className = !isOver5 ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600';
+  if (oBtn) oBtn.className = isOver5 ? 'px-2.5 py-1 rounded-lg text-xs font-extrabold bg-slate-900 text-white shadow-sm' : 'px-2.5 py-1 rounded-lg text-xs font-extrabold text-slate-600';
 
   const wSel = document.getElementById('worker-mode-select');
   if (wSel) {

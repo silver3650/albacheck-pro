@@ -9,7 +9,9 @@ import {
   calcStayHours,
   calcLegalBreakMin,
   fmtWon,
-  formatKoreanPhone
+  formatKoreanPhone,
+  getTodayLocalStr,
+  formatKoreanDateTimeLabel
 } from '../utils/helpers.js';
 import { makeAtt } from '../utils/laborEngine.js';
 import { getStoreSubscription } from './admin.js';
@@ -166,23 +168,18 @@ function cleanOcrValue(rawVal, extraPrefixRegex = null) {
   if (extraPrefixRegex) {
     val = val.replace(extraPrefixRegex, '').trim();
   }
-  // 앞쪽 괄호 라벨 반복 제거: (단체명), (법인명), (상호), (대표자), (본점) 등
   const bracketLabelRe = /^[\(\[\{]\s*(?:단\s*체\s*명|법\s*인\s*명|상\s*호\s*명?|대\s*표\s*자|성\s*명|본\s*점|사\s*업\s*장)\s*[\)\]\}]\s*[:：\-|·]?\s*/i;
   while (bracketLabelRe.test(val)) {
     val = val.replace(bracketLabelRe, '').trim();
   }
-  // 앞쪽 잔여 콜론·구분기호 제거
   val = val.replace(/^[:：\-|·\s]+/, '').trim();
   return val;
 }
 
 /**
  * 사업자등록증 텍스트에서 업태·종목 영역을 추출하여 사업장 업종 분류
- * - 제조업·도매/전자상거래·통신판매·서비스업·법인 일반 등은 'general(기타 일반 사업장)'으로 정확히 매핑
- * - 오프라인 편의점·마트·단독 소매업만 'retail'로 매핑
  */
 function detectBizTypeFromOcr(rawText, lines) {
-  // 1. '사업의 종류 / 업태 / 종목' 구간 텍스트만 우선 추출 (상호·주소 오인식 방지)
   let kindStartIdx = lines.findIndex(l => /사\s*업\s*의\s*종\s*류|업\s*태|종\s*목/.test(l));
   let kindLines = [];
   if (kindStartIdx !== -1) {
@@ -198,7 +195,6 @@ function detectBizTypeFromOcr(rawText, lines) {
   const kindText = kindLines.length > 0 ? kindLines.join(' ') : rawText;
   const compactKind = kindText.replace(/\s+/g, ' ').trim();
 
-  // 업태·종목 요약 표시용 문자열 추출
   const bizStatusMatch = compactKind.match(/업\s*태\s*[:：]?\s*([^종\n]{1,40})/);
   const bizItemMatch = compactKind.match(/종\s*목\s*[:：]?\s*([^\n]{1,60})/);
   const detectedSummary = [
@@ -206,20 +202,16 @@ function detectBizTypeFromOcr(rawText, lines) {
     bizItemMatch ? `종목: ${cleanOcrValue(bizItemMatch[1])}` : ''
   ].filter(Boolean).join(' / ');
 
-  // 2. 업종 우선 판별
-  // (1) 일반음식점·카페·치킨 (요식업·보건증 필수 업종)
   const isFoodService = /(?:일반\s*음식|휴게\s*음식|숙박\s*및\s*음식|음식점업?|커피\s*전문|카페|치킨|한식|중식|일식|양식|분식|제과점|베이커리|주점|호프|식당|패스트푸드|디저트\s*카페)/i.test(compactKind);
   const isFoodWholesaleOrMfgOnly = /(?:제조업?|도매업?|전자상거래|통신판매)/.test(compactKind) && !/(?:음식점|카페|커피\s*전문|식당|휴게음식|일반음식)/.test(compactKind);
   if (isFoodService && !isFoodWholesaleOrMfgOnly) {
     return { bizType: 'food', detectedSummary };
   }
 
-  // (2) 학원·스터디카페·교습소
   if (/(?:학원|교습소|교습|교육\s*서비스|스터디\s*카페|독서실|보습|어학원)/i.test(compactKind)) {
     return { bizType: 'academy', detectedSummary };
   }
 
-  // (3) 편의점·마트·오프라인 소매업
   const isExplicitOfflineRetail = /(?:편의점|슈퍼마켓|슈퍼|대형\s*마트|마트|잡화점|문구점|철물점|화원|꽃집|식료품\s*소매|의류\s*소매|화장품\s*소매|소매점)/i.test(compactKind);
   const hasNonRetailPrimary = /(?:제조업?|도매|전자상거래|통신판매|무역|수출입|소프트웨어|정보통신|서비스업?|건설|운수|부동산|임대|사회복지|보건|의료|컨설팅|전문\s*과학|연구|개발)/i.test(compactKind);
   const isPureRetail = /소매업?/.test(compactKind) && !hasNonRetailPrimary;
@@ -228,7 +220,6 @@ function detectBizTypeFromOcr(rawText, lines) {
     return { bizType: 'retail', detectedSummary };
   }
 
-  // (4) 그 외 제조·도소매 유통·전자상거래·서비스·법인 사업장은 기타 일반 사업장
   return { bizType: 'general', detectedSummary };
 }
 
@@ -250,7 +241,6 @@ function parseBizLicenseText(rawText) {
         const val = m[1].trim();
         if (val) return val;
       }
-      // 라벨만 있고 실제 값이 바로 다음 줄에 내려간 경우 보완
       if (regex.test(lines[i]) && lines[i + 1]) {
         const nextLine = lines[i + 1].trim();
         if (nextLine && !/(?:등\s*록\s*번\s*호|대\s*표\s*자|개\s*업\s*연\s*월\s*일|소\s*재\s*지)/.test(nextLine)) {
@@ -261,21 +251,18 @@ function parseBizLicenseText(rawText) {
     return '';
   };
 
-  // 상호 / 법인명(단체명) 추출 후 "(단체명) :" 등 접두 라벨 완전 제거
   const rawStoreName = extractAfter(/(?:법\s*인\s*명|상\s*호\s*명?|단\s*체\s*명)(?:\s*\([^)]*\))?\s*[:：\-|]?\s*(.*)$/);
   const storeName = cleanOcrValue(
     rawStoreName,
     /^(?:법\s*인\s*명|상\s*호\s*명?|단\s*체\s*명)\s*/i
   );
 
-  // 대표자 성명 추출 및 정제
   const rawOwnerName = extractAfter(/(?:대\s*표\s*자|성\s*명)(?:\s*\([^)]*\))?\s*[:：\-|]?\s*([가-힣a-zA-Z\s]{2,20})/);
   const ownerName = cleanOcrValue(
     rawOwnerName,
     /^(?:대\s*표\s*자|성\s*명)\s*/i
   );
 
-  // 사업장 소재지 추출 및 정제
   const rawAddress = extractAfter(/(?:사\s*업\s*장\s*소\s*재\s*지|본\s*점\s*소\s*재\s*지|소\s*재\s*지)\s*[:：\-|]?\s*(.*)$/);
   const address = cleanOcrValue(
     rawAddress,
@@ -463,7 +450,6 @@ export function openOnboardingPage(options = null) {
   const demoWrap = document.getElementById('ob-demo-wrap');
 
   if (isWorkerOnly) {
-    // 알바생 전용 로그인 화면: 특정 1개 매장에 고정하지 않고 카카오 로그인 후 내 근무 매장 선택
     if (badgeEl) badgeEl.textContent = '🙋‍♂️ 알바생 전용 · 다중 근무지 지원';
     if (titleEl) titleEl.textContent = '알바체크 PRO 알바생 로그인';
     if (descEl) {
@@ -638,7 +624,6 @@ export function loginAsBossStore(storeId, switchMode) {
         isDemo: false
       });
 
-  // 본인 운영 매장 여부 검증
   const allowed = getBossOwnedStores(bossProfile.ownerName, bossProfile.phone);
   if (!bossProfile.isDemo && allowed.length > 0 && !allowed.some(s => s.id === target.id)) {
     showToast('운영 권한이 없는 매장에는 접근할 수 없습니다.', 'error');
@@ -774,7 +759,6 @@ export function logoutUser() {
   if (now - lastLogoutAt < 500) return;
   lastLogoutAt = now;
 
-  // 로그아웃 직전 역할이 알바생이었는지 기억해 알바생 전용 로그인 화면 유지 (특정 매장 고정 X)
   const wasWorker = state.uiState.authRole === 'worker';
 
   try {
@@ -967,7 +951,6 @@ export function selectPlanFromGuide(planChoice) {
 // =========================================================================
 
 export function openMobileMoreDrawer() {
-  // 사장님 모드가 아닐 때(알바생 로그인·알바뷰)는 사장님 전체메뉴 드로어 열림 차단
   if (!(state.uiState.authRole === 'boss' && state.uiState.mode === 'boss')) {
     return;
   }
@@ -986,7 +969,6 @@ export function openAuthGateModal() {
   const listEl = document.getElementById('auth-worker-list');
   if (!listEl || !state.rootData) return;
 
-  // 사장님 본인이 운영하는 매장 소속 직원만 표시 (운영하지 않는 타 매장 비노출)
   const ownedStores = getBossOwnedStores();
   const visibleStores = ownedStores.length > 0 ? ownedStores : (state.appData ? [state.appData] : []);
 
@@ -1134,7 +1116,6 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
   const matchedStore = findStoreByInviteCode(urlCode);
   pendingInviteTargetStoreId = matchedStore ? matchedStore.id : null;
 
-  // 초대링크(?store=코드) 접속 시 상단 배너 표시 (타 매장 목록 비노출)
   const banner = document.getElementById('inv-url-invite-banner');
   if (banner) {
     if (matchedStore) {
@@ -1150,7 +1131,6 @@ export function openInviteSignupModal(inviteCodeOverride = null) {
     }
   }
 
-  // 항상 STEP 1(카카오 간편 로그인)부터 시작
   document.getElementById('inv-step-kakao-auth')?.classList.remove('hidden');
   document.getElementById('inv-step-store-select')?.classList.add('hidden');
 
@@ -1189,7 +1169,6 @@ function renderWorkerEmployedStoresStep() {
     summaryEl.textContent = `🙋‍♂️ ${pendingWorkerAuth.name}님 (${pendingWorkerAuth.phone}) 인증 완료`;
   }
 
-  // 본인이 실제 근무 중인 매장 목록만 필터링
   const employedList = getWorkerEmployedStores(pendingWorkerAuth.name, pendingWorkerAuth.phone);
   const listEl = document.getElementById('inv-my-stores-list');
 
@@ -1220,7 +1199,6 @@ function renderWorkerEmployedStoresStep() {
     }
   }
 
-  // 초대링크 또는 초대코드로 지정된 신규 매장에 아직 미등록인 경우 합류 카드 표시
   const joinBox = document.getElementById('inv-join-new-store-box');
   const joinInfo = document.getElementById('inv-join-store-info');
   const joinBtn = document.getElementById('btn-inv-join-submit');
@@ -1262,7 +1240,6 @@ export function submitWorkerKakaoAuth(e) {
 
   pendingWorkerAuth = { name, phone };
 
-  // 클라우드에서 최신 매장 정보를 가져온 뒤 URL 초대코드 재확인
   const urlCode = getInviteCodeFromUrl();
   if (urlCode && !pendingInviteTargetStoreId) {
     const matched = findStoreByInviteCode(urlCode);
@@ -1302,7 +1279,7 @@ export function lookupInviteCodeForWorker() {
 }
 
 export function updateInviteStoreCard() {
-  // 하위 호환용 no-op (다중 매장 카카오 로그인 단계로 대체됨)
+  // 하위 호환용 no-op
 }
 
 export function submitInviteSignup(e, switchMode) {
@@ -1447,11 +1424,12 @@ export function onStoreBizTypeChange() {
 }
 
 export function openStoreInfoModal(isNewStore = false) {
+  if (state.uiState.authRole === 'worker') return;
   tempBizLicenseDataUrl = null;
   document.getElementById('sg-is-new').value = isNewStore ? 'true' : 'false';
   document.getElementById('sg-modal-title').textContent = isNewStore
     ? '🏪 신규 매장 생성 — 사업자 정보 · 구독 설정'
-    : '🏪 매장 정보 수정 및 GPS 설정';
+    : '🏪 매장설정 및 GPS 반경 관리';
 
   const ocrBox = document.getElementById('sg-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
@@ -1501,7 +1479,6 @@ export function openStoreInfoModal(isNewStore = false) {
 
 export function closeStoreInfoModal() {
   document.getElementById('store-gps-modal')?.classList.add('hidden');
-  // 신규 사장님이 첫 매장 생성 중 취소한 경우 로그인 선택 화면으로 안전 복귀
   if (state.uiState.authRole === 'guest') {
     openOnboardingPage();
     if (pendingBossAuth) {
@@ -1633,7 +1610,7 @@ export function openWorkerCorrectionModal() {
   const noteEl = document.getElementById('wc-note');
   const noticeEl = document.getElementById('wc-active-shift-notice');
 
-  if (dateEl) dateEl.value = active?.date || state.uiState.calSelectedDate || TODAY_STR;
+  if (dateEl) dateEl.value = active?.date || state.uiState.calSelectedDate || getTodayLocalStr();
   if (startEl) startEl.value = active?.startTimeStr || emp.scheduledStart || '17:00';
   if (endEl) endEl.value = emp.scheduledEnd || '22:00';
   if (noteEl) noteEl.value = '';
@@ -1651,7 +1628,7 @@ export function submitWorkerCorrection(e, renderAll) {
   const emp = state.appData?.employees?.find(x => Number(x.id) === Number(state.uiState.selectedWorkerId));
   if (!emp) return;
 
-  const date = document.getElementById('wc-date')?.value || TODAY_STR;
+  const date = document.getElementById('wc-date')?.value || getTodayLocalStr();
   const start = document.getElementById('wc-start')?.value || emp.scheduledStart || '17:00';
   const end = document.getElementById('wc-end')?.value || emp.scheduledEnd || '22:00';
   const note = document.getElementById('wc-note')?.value.trim() || '출퇴근 누락 정정 요청';
@@ -1668,7 +1645,6 @@ export function submitWorkerCorrection(e, renderAll) {
     note,
     false
   );
-  // 누락 정정 요청은 항상 사장님 승인 대기(급여 0원 미반영) 상태로 등록
   rec.approvedStart = start;
   rec.approvedEnd = end;
   rec.breakMin = calcLegalBreakMin(calcStayHours(start, end));
@@ -1695,11 +1671,12 @@ export function quickForceCloseShift(empId, renderAll) {
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
+  const shiftDate = active.date || getTodayLocalStr();
   const endStr = emp.scheduledEnd || '22:00';
   const rec = makeAtt(
     Date.now(),
     emp.id,
-    active.date || TODAY_STR,
+    shiftDate,
     active.startTimeStr,
     endStr,
     emp.scheduledStart || active.startTimeStr,
@@ -1717,7 +1694,7 @@ export function quickForceCloseShift(empId, renderAll) {
   delete state.appData.activeShifts[emp.id];
   saveData();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`🔴 ${emp.name}님 근무를 ${active.startTimeStr}~${endStr}으로 강제 마감했습니다.`, 'success');
+  showToast(`🔴 ${emp.name}님 근무를 ${formatKoreanDateTimeLabel(shiftDate, active.startTimeStr)}~${endStr}으로 강제 마감했습니다.`, 'success');
 }
 
 export function openBossForceCloseModal(empId) {
@@ -1734,7 +1711,7 @@ export function openBossForceCloseModal(empId) {
   if (infoBox) {
     infoBox.innerHTML = `
       <div>대상 직원: <strong class="text-slate-900">${emp.name}</strong> (${emp.role})</div>
-      <div>출근 일시: <strong class="text-rose-700">${active.date} ${active.startTimeStr}</strong></div>
+      <div>출근 일시: <strong class="text-rose-700">${formatKoreanDateTimeLabel(active.date || getTodayLocalStr(), active.startTimeStr)}</strong></div>
       <div>기본 계약시간: <strong class="text-indigo-800">${emp.scheduledStart} ~ ${emp.scheduledEnd}</strong></div>
     `;
   }
@@ -1753,6 +1730,7 @@ export function submitBossForceClose(e, renderAll) {
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
+  const shiftDate = active.date || getTodayLocalStr();
   const startStr = document.getElementById('bfc-start')?.value || active.startTimeStr;
   const endStr = document.getElementById('bfc-end')?.value || emp.scheduledEnd || '22:00';
   const memo = document.getElementById('bfc-memo')?.value.trim() || '사장님 강제 마감';
@@ -1760,7 +1738,7 @@ export function submitBossForceClose(e, renderAll) {
   const rec = makeAtt(
     Date.now(),
     emp.id,
-    active.date || TODAY_STR,
+    shiftDate,
     startStr,
     endStr,
     emp.scheduledStart || startStr,
@@ -1779,7 +1757,7 @@ export function submitBossForceClose(e, renderAll) {
   saveData();
   closeBossForceCloseModal();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`🔴 ${emp.name}님 근무를 ${startStr}~${endStr}으로 강제 마감 확정했습니다.`, 'success');
+  showToast(`🔴 ${emp.name}님 근무를 ${formatKoreanDateTimeLabel(shiftDate, startStr)}~${endStr}으로 강제 마감 확정했습니다.`, 'success');
 }
 
 // =========================================================================

@@ -1,4 +1,8 @@
 import { StorageService } from '../services/storage.js';
+import { getTodayLocalStr } from '../utils/helpers.js';
+
+const _initNow = new Date();
+const _initTodayStr = getTodayLocalStr(_initNow);
 
 export const state = {
   rootData: null,
@@ -11,9 +15,9 @@ export const state = {
     mode: 'boss',
     activeTab: 'dashboard',
     selectedWorkerId: 1,
-    calYear: 2026,
-    calMonth: 12,
-    calSelectedDate: '2026-12-12',
+    calYear: _initNow.getFullYear(),
+    calMonth: _initNow.getMonth() + 1,
+    calSelectedDate: _initTodayStr,
     calFilterEmpId: 'all',
     gpsSimMode: 'inside',
     realGpsDistance: null,

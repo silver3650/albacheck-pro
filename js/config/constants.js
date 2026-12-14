@@ -1,6 +1,8 @@
 export const STORAGE_KEY = 'albacheck_pro_v6_clean_data';
 export const LEGAL_MIN_WAGE_2026 = 10320;
-export const TODAY_STR = '2026-12-13';
+
+const _bootNow = new Date();
+export const TODAY_STR = `${_bootNow.getFullYear()}-${String(_bootNow.getMonth() + 1).padStart(2, '0')}-${String(_bootNow.getDate()).padStart(2, '0')}`;
 
 export const EMP_COLORS = [
   { bg: 'bg-blue-100', text: 'text-blue-900', border: 'border-blue-300', dot: 'bg-blue-600' },

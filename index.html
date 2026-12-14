@@ -241,24 +241,24 @@
   <!-- TOP SLIM HEADER                                                       -->
   <!-- ===================================================================== -->
   <header class="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
-    <div class="max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-1.5 sm:gap-2">
+    <div class="max-w-7xl mx-auto px-2.5 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2">
       <!-- 좌측: 로고 + 클라우드 상태 + 매장 정보 -->
-      <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 sm:flex-initial">
+      <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1">
         <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-black text-sm sm:text-base shadow-sm shrink-0">
           <i class="fa-solid fa-clock-rotate-left"></i>
         </div>
-        <div class="min-w-0">
+        <div class="min-w-0 flex-1 sm:flex-initial">
           <div class="flex items-center gap-1.5">
             <span class="font-black text-slate-900 text-xs sm:text-base tracking-tight whitespace-nowrap">알바체크 PRO</span>
             <span id="cloud-sync-badge" class="hidden md:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-black whitespace-nowrap">💾 로컬모드</span>
           </div>
-          <div id="mobile-header-sub" class="text-[10px] sm:text-[11px] font-bold text-slate-500 truncate sm:hidden">케어카페 성남점</div>
+          <div id="mobile-header-sub" onclick="openStoreInfoModal(false)" class="text-[10px] font-bold text-slate-500 truncate sm:hidden cursor-pointer">케어카페 성남점 · 5인 미만</div>
         </div>
 
-        <!-- PC 사장님 매장 전환 드롭다운 + 신규매장 -->
-        <div id="boss-store-switcher" class="hidden sm:flex items-center gap-1.5 ml-2 pl-3 border-l border-slate-200">
-          <select id="header-store-select" onchange="switchActiveStore(this.value)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-800 border border-slate-200 focus:outline-none"></select>
-          <button type="button" onclick="openStoreInfoModal(true)" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-brand-700 text-xs font-black border border-indigo-200 whitespace-nowrap">+매장생성</button>
+        <!-- PC/태블릿 사장님 매장 전환 드롭다운 + 신규매장 -->
+        <div id="boss-store-switcher" class="hidden sm:flex items-center gap-1.5 ml-2 pl-3 border-l border-slate-200 min-w-0">
+          <select id="header-store-select" onchange="switchActiveStore(this.value)" class="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-black text-slate-800 border border-slate-200 focus:outline-none max-w-[200px] truncate"></select>
+          <button type="button" onclick="openStoreInfoModal(true)" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-brand-700 text-xs font-black border border-indigo-200 whitespace-nowrap shrink-0">+매장생성</button>
         </div>
 
         <!-- PC 알바생 소속 매장 고정 배지 -->
@@ -269,13 +269,8 @@
         </div>
       </div>
 
-      <!-- 우측: 사업장 규모(PC) + 모드 전환(사장님 전용) + 계정전환 + 로그아웃 -->
+      <!-- 우측: 모드 전환(사장님 전용) + 계정전환 + 로그아웃 -->
       <div class="flex items-center gap-1 sm:gap-2 shrink-0">
-        <div id="header-workplace-size" class="hidden lg:flex items-center p-1 rounded-xl bg-slate-100 border border-slate-200">
-          <button id="btn-size-under5" type="button" onclick="setWorkplaceSize('under5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 미만</button>
-          <button id="btn-size-over5" type="button" onclick="setWorkplaceSize('over5')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold">5인 이상</button>
-        </div>
-
         <!-- 사장님 계정 전용 모드 토글 -->
         <div id="boss-mode-switcher" class="flex items-center p-0.5 sm:p-1 rounded-xl bg-slate-100 border border-slate-200">
           <button id="btn-mode-boss" type="button" onclick="switchMode('boss')" class="px-1.5 sm:px-3 py-1 rounded-lg text-[10px] sm:text-xs font-extrabold whitespace-nowrap">👔 사장님</button>
@@ -285,12 +280,12 @@
         <!-- 계정전환 버튼 (사장님 계정 전용 · 알바생 로그인 시 숨김) -->
         <button id="btn-header-auth-gate" type="button" onclick="openAuthGateModal()" class="px-2 sm:px-3 py-1.5 min-h-[34px] rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-[11px] sm:text-xs font-black flex items-center gap-1 shadow-sm touch-manipulation">
           <span id="header-role-icon">👔</span>
-          <span id="header-user-badge" class="hidden sm:inline">사장님 계정</span>
+          <span id="header-user-badge" class="hidden md:inline">사장님 계정</span>
           <span class="text-slate-300">⇄</span>
         </button>
 
         <!-- 로그아웃 버튼 (모바일 터치 최적화) -->
-        <button id="btn-header-logout" type="button" data-action="logout" onclick="logoutUser()" title="로그아웃" aria-label="로그아웃" class="px-2.5 py-1.5 min-w-[36px] min-h-[34px] rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-300 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 cursor-pointer touch-manipulation">
+        <button id="btn-header-logout" type="button" data-action="logout" onclick="logoutUser()" title="로그아웃" aria-label="로그아웃" class="px-2.5 py-1.5 min-w-[34px] min-h-[34px] rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-300 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 cursor-pointer touch-manipulation">
           <i class="fa-solid fa-right-from-bracket pointer-events-none"></i>
           <span class="hidden md:inline pointer-events-none">로그아웃</span>
         </button>
@@ -479,7 +474,7 @@
         <div id="dash-boss" class="space-y-5">
           <!-- 모바일 전용 매장 전환 + 신규생성 바 -->
           <div class="sm:hidden bg-white rounded-2xl border border-slate-200 p-2.5 flex items-center gap-2">
-            <select id="mobile-dash-store-select" onchange="switchActiveStore(this.value)" class="flex-1 px-3 py-2 rounded-xl bg-slate-100 text-xs font-black text-slate-900"></select>
+            <select id="mobile-dash-store-select" onchange="switchActiveStore(this.value)" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 text-xs font-black text-slate-900 truncate"></select>
             <button type="button" onclick="openStoreInfoModal(true)" class="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-black shrink-0">+매장생성</button>
           </div>
 
@@ -492,12 +487,13 @@
               <div class="flex flex-wrap items-center gap-2">
                 <h1 id="dash-store-heading" class="text-xl sm:text-2xl font-black text-slate-900">케어카페 성남점</h1>
                 <span id="dash-store-biztype" class="px-2.5 py-0.5 rounded-lg bg-indigo-50 text-brand-800 border border-indigo-200 text-xs font-black">☕ 일반음식점·카페·치킨</span>
+                <button type="button" id="dash-store-size-badge" onclick="openStoreInfoModal(false)" title="매장설정에서 사업장 규모 변경" class="px-2.5 py-0.5 rounded-lg bg-slate-900 hover:bg-brand-700 text-white text-xs font-black transition-colors">5인 미만</button>
                 <span id="dash-store-bizno" class="px-2.5 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-xs font-extrabold">사업자 129-86-54321</span>
               </div>
               <p id="dash-store-addr" class="text-xs font-semibold text-slate-500">경기도 성남시 수정구 위례광장로 104, 1층</p>
             </div>
             <div class="flex flex-wrap gap-2">
-              <button type="button" onclick="openStoreInfoModal(false)" id="dash-gps-btn-label" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">매장정보·GPS (100m)</button>
+              <button type="button" onclick="openStoreInfoModal(false)" id="dash-gps-btn-label" class="px-3.5 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">매장설정·GPS (100m)</button>
               <button type="button" onclick="openInviteShareModal()" class="px-4 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown text-xs font-black shadow-sm flex items-center gap-1.5">
                 <i class="fa-solid fa-comment"></i> 알바생 카톡 초대링크
               </button>
@@ -530,7 +526,7 @@
               <div id="kpi-contract-ratio" class="text-[11px] font-bold text-emerald-700 mt-0.5">필수서류 완료 0/0</div>
             </div>
             <div class="bg-white rounded-3xl border border-slate-200 p-4 shadow-sm">
-              <div class="text-xs font-extrabold text-slate-500">오늘(12/13) 출근 현황</div>
+              <div id="kpi-today-workers-label" class="text-xs font-extrabold text-slate-500">오늘 출근 현황</div>
               <div id="kpi-today-workers" class="text-xs sm:text-sm font-black text-emerald-800 mt-1.5 line-clamp-2">-</div>
             </div>
           </div>
@@ -665,7 +661,7 @@
               <button type="button" onclick="changeCalendarMonth(-1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">◀</button>
               <h2 id="cal-month-label" class="text-xl sm:text-2xl font-black text-slate-900 tabular-nums px-1">2026.12</h2>
               <button type="button" onclick="changeCalendarMonth(1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">▶</button>
-              <button type="button" onclick="goCalendarToday()" class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-black border border-brand-200">오늘(12/13)</button>
+              <button type="button" id="btn-cal-today" onclick="goCalendarToday()" class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-black border border-brand-200">오늘</button>
             </div>
             <button type="button" id="btn-cal-store-gps" onclick="openStoreInfoModal(false)" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black">📍 매장 GPS 설정</button>
           </div>
@@ -1019,7 +1015,7 @@
       </div>
 
       <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="closeMobileMoreDrawer(); openStoreInfoModal(false)" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">🏪 매장·GPS 설정</button>
+        <button type="button" onclick="closeMobileMoreDrawer(); openStoreInfoModal(false)" class="py-2.5 rounded-xl bg-slate-900 text-white text-xs font-black">🏪 매장설정·GPS</button>
         <button type="button" onclick="closeMobileMoreDrawer(); openInviteShareModal()" class="py-2.5 rounded-xl bg-kakao-yellow text-kakao-brown text-xs font-black">💬 카톡 초대링크</button>
       </div>
 
@@ -1241,10 +1237,10 @@
             </select>
           </div>
           <div>
-            <label class="block text-xs font-extrabold text-slate-700 mb-1">상시 근로자 수</label>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">상시 근로자 수 (규모 설정)</label>
             <select id="sg-size" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl bg-white">
               <option value="under5">5인 미만 사업장</option>
-              <option value="over5">5인 이상 사업장</option>
+              <option value="over5">5인 이상 사업장 (연장·야간 1.5배)</option>
             </select>
           </div>
           <div>
