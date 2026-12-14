@@ -602,7 +602,13 @@ export function shouldShowOnboardingOnBoot() {
   return !localStorage.getItem(ONBOARDED_KEY);
 }
 
+let lastLogoutAt = 0;
+
 export function logoutUser() {
+  const now = Date.now();
+  if (now - lastLogoutAt < 500) return;
+  lastLogoutAt = now;
+
   try {
     localStorage.removeItem(ONBOARDED_KEY);
   } catch (e) {
@@ -730,13 +736,63 @@ export function submitBossSignupAndCreateStore(e, switchMode) {
 // =========================================================================
 // 알바생 카카오 초대링크 가입 & 초대 공유 & 내 매장 정보
 // =========================================================================
-export function openInviteSignupModal() {
-  closeAuthGateModal();
-  const sel = document.getElementById('inv-store-select');
-  if (sel) {
-    sel.innerHTML = state.rootData.stores.map(s => `<option value="${s.id}">[${s.inviteCode}] ${s.storeGps.name}</option>`).join('');
-    sel.value = state.appData?.id || state.rootData.stores[0]?.id || '';
+let lockedInviteStoreId = null;
+
+export function getInviteCodeFromUrl() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const code = (params.get('store') || '').trim().toUpperCase();
+    return code || null;
+  } catch (e) {
+    return null;
   }
+}
+
+export function findStoreByInviteCode(code) {
+  if (!code || !state.rootData?.stores) return null;
+  const upper = String(code).trim().toUpperCase();
+  return state.rootData.stores.find(s => String(s.inviteCode || '').trim().toUpperCase() === upper) || null;
+}
+
+export function openInviteSignupModal(inviteCodeOverride = null) {
+  closeAuthGateModal();
+  closeOnboardingPage();
+
+  const urlCode = inviteCodeOverride || getInviteCodeFromUrl();
+  const matchedStore = findStoreByInviteCode(urlCode);
+  const sel = document.getElementById('inv-store-select');
+  const selectWrap = document.getElementById('inv-store-select-wrap');
+  const lockedBox = document.getElementById('inv-locked-store-box');
+  const closeBtn = document.getElementById('btn-close-invite-modal');
+  const cancelBtn = document.getElementById('btn-cancel-invite-modal');
+
+  if (matchedStore) {
+    // 초대코드로 접속한 경우: 해당 매장 1곳만 고정 표시하고 다른 매장 선택·닫기 차단
+    lockedInviteStoreId = matchedStore.id;
+    if (sel) {
+      sel.innerHTML = `<option value="${matchedStore.id}">[${matchedStore.inviteCode}] ${matchedStore.storeGps.name}</option>`;
+      sel.value = matchedStore.id;
+    }
+    selectWrap?.classList.add('hidden');
+    if (lockedBox) {
+      lockedBox.classList.remove('hidden');
+      document.getElementById('inv-locked-code-badge').textContent = matchedStore.inviteCode;
+      document.getElementById('inv-locked-store-name').textContent = matchedStore.storeGps.name;
+    }
+    closeBtn?.classList.add('hidden');
+    cancelBtn?.classList.add('hidden');
+  } else {
+    lockedInviteStoreId = null;
+    if (sel) {
+      sel.innerHTML = state.rootData.stores.map(s => `<option value="${s.id}">[${s.inviteCode}] ${s.storeGps.name}</option>`).join('');
+      sel.value = state.appData?.id || state.rootData.stores[0]?.id || '';
+    }
+    selectWrap?.classList.remove('hidden');
+    lockedBox?.classList.add('hidden');
+    closeBtn?.classList.remove('hidden');
+    cancelBtn?.classList.remove('hidden');
+  }
+
   const fields = ['inv-name', 'inv-phone', 'inv-bank', 'inv-account'];
   fields.forEach(id => {
     const el = document.getElementById(id);
@@ -747,37 +803,66 @@ export function openInviteSignupModal() {
 }
 
 export function closeInviteSignupModal() {
+  if (lockedInviteStoreId) return;
   document.getElementById('invite-signup-modal')?.classList.add('hidden');
 }
 
 export function updateInviteStoreCard() {
   const sel = document.getElementById('inv-store-select');
   const preview = document.getElementById('inv-store-preview');
-  if (!sel || !preview) return;
-  const st = state.rootData.stores.find(s => s.id === sel.value);
+  const targetId = lockedInviteStoreId || sel?.value;
+  if (!preview || !targetId) return;
+  const st = state.rootData.stores.find(s => s.id === targetId);
   if (!st) return;
   preview.innerHTML = `
     <div>• 사업장명: <strong class="text-slate-900">${st.storeGps.name}</strong> (대표: ${st.storeGps.ownerName || '사장님'})</div>
     <div>• 근무지 주소: ${st.storeGps.address || '-'}</div>
     <div>• GPS 출퇴근 허용 반경: ${st.storeGps.radius}m</div>
   `;
+
+  // 해당 매장에 이미 등록된 알바생 바로 로그인 목록 갱신
+  const existingWrap = document.getElementById('inv-existing-workers-wrap');
+  const existingList = document.getElementById('inv-existing-workers-list');
+  const workers = st.employees || [];
+  if (existingWrap && existingList) {
+    if (workers.length === 0) {
+      existingWrap.classList.add('hidden');
+      existingList.innerHTML = '';
+    } else {
+      existingWrap.classList.remove('hidden');
+      existingList.innerHTML = workers.map(emp => {
+        const isBlocked = Boolean(emp.accessBlocked);
+        return `
+          <button type="button" onclick="loginAsWorker('${st.id}', ${emp.id})" class="w-full px-3 py-2 rounded-xl border ${isBlocked ? 'border-rose-200 bg-rose-50/50' : 'border-slate-200 hover:border-brand-500 bg-slate-50 hover:bg-indigo-50'} flex items-center justify-between text-left transition-colors">
+            <div>
+              <span class="text-xs font-black text-slate-900">${emp.name}</span>
+              <span class="text-[11px] font-bold text-slate-500 ml-1">${emp.role || ''}</span>
+            </div>
+            <span class="text-[11px] font-black ${isBlocked ? 'text-rose-600' : 'text-brand-700'}">${isBlocked ? '차단됨' : '바로 로그인 →'}</span>
+          </button>
+        `;
+      }).join('');
+    }
+  }
 }
 
 export function submitInviteSignup(e, switchMode) {
   e.preventDefault();
   const sel = document.getElementById('inv-store-select');
-  const st = state.rootData.stores.find(s => s.id === sel?.value);
+  const targetId = lockedInviteStoreId || sel?.value;
+  const st = state.rootData.stores.find(s => s.id === targetId);
   if (!st) return;
 
   const name = document.getElementById('inv-name').value.trim();
-  const phone = document.getElementById('inv-phone').value.trim();
+  const phone = formatKoreanPhone(document.getElementById('inv-phone').value.trim());
   const bank = document.getElementById('inv-bank').value.trim();
   const account = document.getElementById('inv-account').value.trim();
 
   let emp = st.employees.find(x => x.name === name && (x.phone === phone || !x.phone));
   if (emp) {
     if (emp.accessBlocked) {
-      closeInviteSignupModal();
+      lockedInviteStoreId = null;
+      document.getElementById('invite-signup-modal')?.classList.add('hidden');
       loginAsWorker(st.id, emp.id, switchMode);
       return;
     }
@@ -809,7 +894,8 @@ export function submitInviteSignup(e, switchMode) {
   }
 
   saveData();
-  closeInviteSignupModal();
+  lockedInviteStoreId = null;
+  document.getElementById('invite-signup-modal')?.classList.add('hidden');
   loginAsWorker(st.id, emp.id, switchMode);
   showToast(`🎉 [${st.storeGps.name}] 카카오 인증 및 직원 연결 완료!`, 'success');
 }

@@ -6,7 +6,7 @@ import { changeCalendarMonth, goCalendarToday, setCalFilterEmp, selectCalendarDa
 import { renderEmployeesTab, openEmployeeModal, closeEmployeeModal, checkModalMinWage, handleContractUpload, removeTempContract, saveEmployeeForm, deleteCurrentEmployee, toggleEmployeeAccessBlock, openEmployeeContractViewer, openTempContractViewer, closeImageViewer } from './ui/employees.js';
 import { renderPayrollTab, renderTaxTab, changeEmpTaxType, openPayslipModal, closePayslipModal } from './ui/payrollTax.js';
 import { updateGuideSubTabUI, syncSimHours, syncSimCoreHours, setSimModel, renderHiringSimulator, setGuideCategory, onGuideSearchInput, toggleGuideItem, expandAllGuideItems, renderGuideWiki } from './ui/guide.js';
-import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, openBossSubRequestModal, closeBossSubRequestModal, updateBossSubRequestPreview, submitBossSubRequest, cancelBossSubRequest, openPlanGuideModal, closePlanGuideModal, selectPlanFromGuide, enterDemoAsBoss, shouldShowOnboardingOnBoot, logoutUser, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openWorkerCorrectionModal, closeWorkerCorrectionModal, submitWorkerCorrection, quickForceCloseShift, openBossForceCloseModal, closeBossForceCloseModal, submitBossForceClose, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
+import { openOnboardingPage, closeOnboardingPage, startBossKakaoSignup, backToOnboardingStep1, submitOnboardingStoreCreate, openBossSubRequestModal, closeBossSubRequestModal, updateBossSubRequestPreview, submitBossSubRequest, cancelBossSubRequest, openPlanGuideModal, closePlanGuideModal, selectPlanFromGuide, enterDemoAsBoss, shouldShowOnboardingOnBoot, logoutUser, openMobileMoreDrawer, closeMobileMoreDrawer, openAuthGateModal, closeAuthGateModal, loginAsBoss, loginAsWorker, openBossSignupWizard, closeBossSignupWizard, submitBossSignupAndCreateStore, getInviteCodeFromUrl, findStoreByInviteCode, openInviteSignupModal, closeInviteSignupModal, updateInviteStoreCard, submitInviteSignup, openInviteShareModal, closeInviteShareModal, copyFormattedInviteMessage, openWorkerMyStoreModal, closeWorkerMyStoreModal, openStoreInfoModal, closeStoreInfoModal, onStoreBizTypeChange, useCurrentLocationForStore, saveStoreInfoForm, handleBizLicenseUpload, fillDemoBizLicenseOcr, approveAttendanceFull, rejectAttendanceExtra, openWorkerCorrectionModal, closeWorkerCorrectionModal, submitWorkerCorrection, quickForceCloseShift, openBossForceCloseModal, closeBossForceCloseModal, submitBossForceClose, openPartialApproveModal, closePartialApproveModal, applyQuickPartial, applyQuickPartialFull, updatePartialPreview, savePartialApproval, openResetConfirm, closeResetConfirm, executeResetData } from './ui/modals.js';
 import { isAdminAuthenticated, returnToAdminFromInspect } from './ui/admin.js';
 
 const BOSS_ONLY_TABS = ['payroll', 'tax', 'guide', 'more'];
@@ -408,39 +408,45 @@ function applyAdminInspectFromUrl() {
 
   state.rootData.activeStoreId = targetStore.id;
   state.uiState.authRole = 'boss';
-  state.uiState.calFilterEmpId = 'all';
-  if (targetStore.employees?.length > 0) {
-    state.uiState.selectedWorkerId = targetStore.employees[0].id;
-  }
-
-  const banner = document.getElementById('admin-inspect-banner');
-  const bannerStoreName = document.getElementById('admin-inspect-store-name');
-  if (banner) banner.classList.remove('hidden');
-  if (bannerStoreName) bannerStoreName.textContent = targetStore.storeGps?.name || targetStore.id;
-
+  syncCurrentStoreRef();
   switchMode('boss');
   switchTab(inspectTab);
+
+  const banner = document.getElementById('admin-inspect-banner');
+  const nameEl = document.getElementById('admin-inspect-store-name');
+  if (banner) banner.classList.remove('hidden');
+  if (nameEl) nameEl.textContent = targetStore.storeGps?.name || targetStore.id;
   return true;
 }
 
-function bindGlobalActionFallbacks() {
-  document.querySelectorAll('[data-action="logout"]').forEach(btn => {
-    if (btn.dataset.boundLogout === '1') return;
-    btn.dataset.boundLogout = '1';
-    btn.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      logoutUser();
-    });
-  });
+function applyInviteLinkEntryFromUrl() {
+  const inviteCode = getInviteCodeFromUrl();
+  if (!inviteCode) return false;
+
+  // 초대링크로 들어온 경우 기존 사장님 세션을 차단하고 알바생 전용 상태로 전환
+  state.uiState.authRole = 'guest';
+  closeOnboardingPage();
+
+  const matched = findStoreByInviteCode(inviteCode);
+  if (matched) {
+    state.rootData.activeStoreId = matched.id;
+    syncCurrentStoreRef();
+    openInviteSignupModal(inviteCode);
+    showToast(`📩 [${matched.storeGps.name}] 알바생 전용 초대링크입니다. 로그인 또는 간편 등록을 진행해 주세요.`, 'info');
+  } else {
+    // 클라우드 동기화 직후 재탐색하기 전 대기 안내
+    openInviteSignupModal(inviteCode);
+  }
+  return true;
 }
 
 function initApp() {
   try {
     loadData();
-    bindGlobalActionFallbacks();
     const enteredInspect = applyAdminInspectFromUrl();
-    if (!enteredInspect) {
+    const enteredInvite = !enteredInspect && applyInviteLinkEntryFromUrl();
+
+    if (!enteredInspect && !enteredInvite) {
       switchMode('boss');
       if (shouldShowOnboardingOnBoot()) {
         openOnboardingPage();
@@ -451,9 +457,16 @@ function initApp() {
 
     // Supabase 클라우드 DB 비동기 초기 동기화 및 Realtime 구독
     initCloudSync(() => {
-      if (!applyAdminInspectFromUrl()) {
-        renderAll();
+      if (applyAdminInspectFromUrl()) return;
+      const inviteCode = getInviteCodeFromUrl();
+      if (inviteCode) {
+        const matched = findStoreByInviteCode(inviteCode);
+        if (matched && state.uiState.authRole === 'guest') {
+          openInviteSignupModal(inviteCode);
+        }
+        return;
       }
+      renderAll();
     });
   } catch (err) {
     console.error('Initialization error:', err);
