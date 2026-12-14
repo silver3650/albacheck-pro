@@ -428,7 +428,7 @@ function renderAll() {
     if (owned.length > 0) bossVisibleStores = owned;
   }
 
-  ['header-store-select', 'mobile-dash-store-select'].forEach(selId => {
+  ['header-store-select', 'mobile-drawer-store-select'].forEach(selId => {
     const sel = document.getElementById(selId);
     if (sel) {
       sel.innerHTML = bossVisibleStores.map(s => `<option value="${s.id}">${s.storeGps.name}</option>`).join('');

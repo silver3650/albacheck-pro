@@ -955,8 +955,11 @@ export function openMobileMoreDrawer() {
     return;
   }
   if (state.appData) {
+    const g = state.appData.storeGps || {};
     const sub = document.getElementById('drawer-store-subtitle');
-    if (sub) sub.textContent = `${state.appData.storeGps.name} · 초대코드 ${state.appData.inviteCode}`;
+    if (sub) {
+      sub.textContent = `${g.name || ''} · 초대코드 ${state.appData.inviteCode}${g.bizNumber ? ` · 사업자 ${g.bizNumber}` : ''}`;
+    }
   }
   document.getElementById('mobile-more-drawer')?.classList.remove('hidden');
 }
@@ -1671,21 +1674,30 @@ export function quickForceCloseShift(empId, renderAll) {
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
-  const shiftDate = active.date || getTodayLocalStr();
+  const startObj = active.startTimestamp ? new Date(Number(active.startTimestamp)) : null;
+  const hasValidTs = startObj && !Number.isNaN(startObj.getTime());
+  const shiftDate = hasValidTs ? getTodayLocalStr(startObj) : (active.date || getTodayLocalStr());
+  const startHm = hasValidTs
+    ? `${String(startObj.getHours()).padStart(2, '0')}:${String(startObj.getMinutes()).padStart(2, '0')}`
+    : active.startTimeStr;
+  const startHms = hasValidTs
+    ? `${startHm}:${String(startObj.getSeconds()).padStart(2, '0')}`
+    : (active.startTimeSecStr || active.startTimeStr);
+
   const endStr = emp.scheduledEnd || '22:00';
   const rec = makeAtt(
     Date.now(),
     emp.id,
     shiftDate,
-    active.startTimeStr,
+    startHm,
     endStr,
-    emp.scheduledStart || active.startTimeStr,
+    emp.scheduledStart || startHm,
     endStr,
     'FORCE_CLOSE',
     `퇴근 버튼 미클릭 — 계약 종료시각(${endStr}) 사장님 강제 마감`,
     false
   );
-  rec.approvedStart = active.startTimeStr;
+  rec.approvedStart = startHm;
   rec.approvedEnd = endStr;
   rec.breakMin = calcLegalBreakMin(calcStayHours(rec.approvedStart, rec.approvedEnd));
   rec.approvalStatus = 'normal';
@@ -1694,7 +1706,7 @@ export function quickForceCloseShift(empId, renderAll) {
   delete state.appData.activeShifts[emp.id];
   saveData();
   if (typeof renderAll === 'function') renderAll();
-  showToast(`🔴 ${emp.name}님 근무를 ${formatKoreanDateTimeLabel(shiftDate, active.startTimeStr)}~${endStr}으로 강제 마감했습니다.`, 'success');
+  showToast(`🔴 ${emp.name}님 근무를 ${formatKoreanDateTimeLabel(shiftDate, startHms)}~${endStr}으로 강제 마감했습니다.`, 'success');
 }
 
 export function openBossForceCloseModal(empId) {
@@ -1702,8 +1714,18 @@ export function openBossForceCloseModal(empId) {
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   if (!emp || !active) return;
 
+  const startObj = active.startTimestamp ? new Date(Number(active.startTimestamp)) : null;
+  const hasValidTs = startObj && !Number.isNaN(startObj.getTime());
+  const shiftDate = hasValidTs ? getTodayLocalStr(startObj) : (active.date || getTodayLocalStr());
+  const startHm = hasValidTs
+    ? `${String(startObj.getHours()).padStart(2, '0')}:${String(startObj.getMinutes()).padStart(2, '0')}`
+    : active.startTimeStr;
+  const startHms = hasValidTs
+    ? `${startHm}:${String(startObj.getSeconds()).padStart(2, '0')}`
+    : (active.startTimeSecStr || active.startTimeStr);
+
   document.getElementById('bfc-emp-id').value = String(emp.id);
-  document.getElementById('bfc-start').value = active.startTimeStr || emp.scheduledStart || '17:00';
+  document.getElementById('bfc-start').value = startHm || emp.scheduledStart || '17:00';
   document.getElementById('bfc-end').value = emp.scheduledEnd || '22:00';
   document.getElementById('bfc-memo').value = '퇴근 버튼 미클릭으로 사장님 강제 마감';
 
@@ -1711,7 +1733,7 @@ export function openBossForceCloseModal(empId) {
   if (infoBox) {
     infoBox.innerHTML = `
       <div>대상 직원: <strong class="text-slate-900">${emp.name}</strong> (${emp.role})</div>
-      <div>출근 일시: <strong class="text-rose-700">${formatKoreanDateTimeLabel(active.date || getTodayLocalStr(), active.startTimeStr)}</strong></div>
+      <div>출근 일시: <strong class="text-rose-700">${formatKoreanDateTimeLabel(shiftDate, startHms)}</strong></div>
       <div>기본 계약시간: <strong class="text-indigo-800">${emp.scheduledStart} ~ ${emp.scheduledEnd}</strong></div>
     `;
   }

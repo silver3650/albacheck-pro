@@ -440,6 +440,12 @@
           📍 매장 반경 내 (18m / 허용 100m) · 출퇴근 가능
         </div>
 
+        <div class="flex flex-wrap items-center gap-2">
+          <div id="gps-live-clock-badge" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs sm:text-sm font-black bg-indigo-50 text-brand-900 border border-indigo-200 tabular-nums">
+            🕒 현재 12/14(월) 22:00:00
+          </div>
+        </div>
+
         <div class="p-3.5 rounded-2xl bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div id="gps-shift-status-text" class="text-xs font-bold text-slate-300">현재 상태: 출근 전</div>
@@ -472,17 +478,11 @@
       <section id="tab-dashboard" class="tab-content space-y-5">
         <!-- 1-A. 사장님 대시보드 -->
         <div id="dash-boss" class="space-y-5">
-          <!-- 모바일 전용 매장 전환 + 신규생성 바 -->
-          <div class="sm:hidden bg-white rounded-2xl border border-slate-200 p-2.5 flex items-center gap-2">
-            <select id="mobile-dash-store-select" onchange="switchActiveStore(this.value)" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-slate-100 text-xs font-black text-slate-900 truncate"></select>
-            <button type="button" onclick="openStoreInfoModal(true)" class="px-3 py-2 rounded-xl bg-brand-600 text-white text-xs font-black shrink-0">+매장생성</button>
-          </div>
+          <!-- 사장님 구독 플랜 상태 배너 (PC/태블릿 홈 노출 · 모바일은 전체메뉴에서 확인) -->
+          <div id="boss-subscription-banner" class="hidden sm:flex rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 shadow-sm flex-wrap items-center justify-between gap-2.5"></div>
 
-          <!-- 사장님 구독 플랜 상태 배너 -->
-          <div id="boss-subscription-banner" class="rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 shadow-sm flex flex-wrap items-center justify-between gap-2.5"></div>
-
-          <!-- 매장 헤더 & 초대링크 전송 카드 -->
-          <div class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <!-- 매장 헤더 & 초대링크 전송 카드 (PC/태블릿 홈 노출 · 모바일은 전체메뉴에서 확인) -->
+          <div class="hidden sm:flex bg-white rounded-3xl border border-slate-200 p-5 shadow-sm flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div class="space-y-1">
               <div class="flex flex-wrap items-center gap-2">
                 <h1 id="dash-store-heading" class="text-xl sm:text-2xl font-black text-slate-900">케어카페 성남점</h1>
@@ -982,14 +982,26 @@
   <!-- MOBILE MORE DRAWER SHEET (사장님 전용)                                -->
   <!-- ===================================================================== -->
   <div id="mobile-more-drawer" class="hidden md:hidden fixed inset-0 z-[75] bg-slate-900/70 backdrop-blur-sm flex flex-col justify-end">
-    <div class="bg-white rounded-t-3xl p-5 pb-8 max-h-[85vh] overflow-y-auto space-y-4 shadow-2xl border-t border-slate-200">
+    <div class="bg-white rounded-t-3xl p-5 pb-8 max-h-[88vh] overflow-y-auto space-y-4 shadow-2xl border-t border-slate-200">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <div>
-          <div class="text-base font-black text-slate-900">사장님 전체 메뉴</div>
-          <div id="drawer-store-subtitle" class="text-xs font-bold text-slate-500">케어카페 성남점</div>
+        <div class="min-w-0">
+          <div class="text-base font-black text-slate-900">사장님 전체 메뉴 · 매장 관리</div>
+          <div id="drawer-store-subtitle" class="text-xs font-bold text-slate-500 truncate">케어카페 성남점</div>
         </div>
-        <button type="button" onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700">✕</button>
+        <button type="button" onclick="closeMobileMoreDrawer()" class="w-8 h-8 rounded-full bg-slate-100 font-black text-slate-700 shrink-0">✕</button>
       </div>
+
+      <!-- 관리 매장 선택 & 신규 매장 생성 -->
+      <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+        <div class="text-[11px] font-black text-indigo-950">🏪 현재 관리 매장 전환 · 신규 생성</div>
+        <div class="flex items-center gap-2">
+          <select id="mobile-drawer-store-select" onchange="switchActiveStore(this.value); closeMobileMoreDrawer();" class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-white border border-indigo-300 text-xs font-black text-slate-900 truncate focus:outline-none"></select>
+          <button type="button" onclick="closeMobileMoreDrawer(); openStoreInfoModal(true)" class="px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-black shrink-0 shadow-sm">+매장생성</button>
+        </div>
+      </div>
+
+      <!-- 이용 중인 구독 플랜 정보 & 변경/신청 -->
+      <div id="mobile-drawer-sub-card" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2"></div>
 
       <div class="grid grid-cols-3 gap-2.5">
         <button type="button" onclick="closeMobileMoreDrawer(); switchTab('payroll')" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col items-center gap-1.5 text-center">

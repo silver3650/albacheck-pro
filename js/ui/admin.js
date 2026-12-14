@@ -3,7 +3,10 @@ import { state, loadData, saveData, initCloudSync, showToast } from '../state/st
 import { fmtWon } from '../utils/helpers.js';
 import { calculateMonthlyPayroll } from '../utils/laborEngine.js';
 
-// 구독 플랜 카탈로그
+// =========================================================================
+// 구독 플랜 카탈로그 및 총괄 관리자 설정
+// =========================================================================
+
 const PLAN_CATALOG = {
   starter: { code: 'starter', label: 'Starter', basePrice: 0, badgeCls: 'bg-slate-100 text-slate-700 border-slate-200' },
   pro: { code: 'pro', label: 'PRO', basePrice: 9900, badgeCls: 'bg-indigo-100 text-brand-800 border-indigo-200' },
@@ -21,6 +24,10 @@ const adminState = {
   activeTab: 'stores', // 'stores' | 'bosses' | 'workers'
   search: ''
 };
+
+// =========================================================================
+// 총괄 관리자 인증 및 세션 제어
+// =========================================================================
 
 /**
  * 현재 브라우저 세션이 총괄관리자로 인증되었는지 확인
@@ -110,9 +117,10 @@ export function initAdminStandalonePage() {
   });
 }
 
-/**
- * 관리자 페이지 열기 / 닫기 (호환성 유지)
- */
+// =========================================================================
+// 페이지 이동 · 탭 · 검색 제어
+// =========================================================================
+
 export function openAdminPage() {
   window.location.href = './admin.html';
 }
@@ -144,6 +152,10 @@ export function returnToAdminFromInspect() {
   window.location.href = './admin.html';
 }
 
+// =========================================================================
+// 구독 플랜 정규화 · 청구액 계산 · 만료일 배지
+// =========================================================================
+
 /**
  * 매장 구독 정보 정규화 반환
  */
@@ -167,7 +179,7 @@ export function getStoreSubscription(st) {
  * 프로모션(무료·할인) 반영 최종 월 청구 금액 계산
  */
 export function calcSubscriptionBilling(sub) {
-  const planInfo = PLAN_CATALOG[sub.plan] || PLAN_CATALOG.starter;
+  const planInfo = PLAN_CATALOG[sub?.plan] || PLAN_CATALOG.starter;
   const basePrice = planInfo.basePrice;
   if (basePrice <= 0) {
     return { planInfo, basePrice: 0, discountAmount: 0, finalPrice: 0, hasPromo: false, promoBadge: '' };
@@ -194,7 +206,7 @@ export function calcSubscriptionBilling(sub) {
 }
 
 /**
- * 만료일 상태 배지 텍스트 계산
+ * 만료일 상태 배지 HTML 반환
  */
 function getExpiryStatusHtml(expiresAt, plan) {
   if (!expiresAt) {
@@ -214,6 +226,10 @@ function getExpiryStatusHtml(expiresAt, plan) {
   }
   return `<span class="text-[11px] font-bold text-slate-500">~ ${expiresAt}</span>`;
 }
+
+// =========================================================================
+// 매장별 구독·프로모션 설정 모달
+// =========================================================================
 
 /**
  * 매장별 구독·프로모션 설정 모달 열기
@@ -406,6 +422,10 @@ export function saveAdminSubscription(e) {
   const billing = calcSubscriptionBilling(st.subscription);
   showToast(`✅ [${st.storeGps?.name}] ${billing.planInfo.label} (월 ${fmtWon(billing.finalPrice)}) 저장 완료!`, 'success');
 }
+
+// =========================================================================
+// 플랫폼 전체 통계 계산 및 관리자 대시보드 렌더링
+// =========================================================================
 
 /**
  * 전체 매장·사장님·알바생·인건비·업종별·구독(MRR) 통계 계산
@@ -673,25 +693,25 @@ export function renderAdminDashboard() {
             ${filteredOwners.map(o => {
               const pInfo = PLAN_CATALOG[o.highestPlan] || PLAN_CATALOG.starter;
               return `
-              <tr class="hover:bg-slate-50">
-                <td class="py-3.5 px-4 font-black text-slate-900">${o.ownerName}</td>
-                <td class="py-3.5 px-4 font-bold text-slate-600 tabular-nums">${o.phone}</td>
-                <td class="py-3.5 px-4">
-                  <div class="flex flex-wrap gap-1.5">
-                    ${o.stores.map(st => `
-                      <button type="button" onclick="enterStoreFromAdmin('${st.id}', 'dashboard')" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-brand-600 hover:text-white text-brand-800 border border-indigo-200 text-xs font-black transition-colors">
-                        🏪 ${st.storeGps?.name || st.id}
-                      </button>
-                    `).join('')}
-                  </div>
-                </td>
-                <td class="py-3.5 px-4 text-center font-black text-slate-900">${o.totalStaff}명 <span class="text-[11px] font-bold text-emerald-700">(재직 ${o.activeStaff})</span></td>
-                <td class="py-3.5 px-4 text-center">
-                  <span class="px-2.5 py-1 rounded-full border text-[11px] font-black ${pInfo.badgeCls}">${pInfo.label}</span>
-                  <div class="text-[11px] font-black text-slate-700 tabular-nums mt-0.5">${fmtWon(o.totalMonthlyBilling)}/월</div>
-                </td>
-              </tr>
-            `;
+                <tr class="hover:bg-slate-50">
+                  <td class="py-3.5 px-4 font-black text-slate-900">${o.ownerName}</td>
+                  <td class="py-3.5 px-4 font-bold text-slate-600 tabular-nums">${o.phone}</td>
+                  <td class="py-3.5 px-4">
+                    <div class="flex flex-wrap gap-1.5">
+                      ${o.stores.map(st => `
+                        <button type="button" onclick="enterStoreFromAdmin('${st.id}', 'dashboard')" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-brand-600 hover:text-white text-brand-800 border border-indigo-200 text-xs font-black transition-colors">
+                          🏪 ${st.storeGps?.name || st.id}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </td>
+                  <td class="py-3.5 px-4 text-center font-black text-slate-900">${o.totalStaff}명 <span class="text-[11px] font-bold text-emerald-700">(재직 ${o.activeStaff})</span></td>
+                  <td class="py-3.5 px-4 text-center">
+                    <span class="px-2.5 py-1 rounded-full border text-[11px] font-black ${pInfo.badgeCls}">${pInfo.label}</span>
+                    <div class="text-[11px] font-black text-slate-700 tabular-nums mt-0.5">${fmtWon(o.totalMonthlyBilling)}/월</div>
+                  </td>
+                </tr>
+              `;
             }).join('')}
           </tbody>
         </table>
