@@ -215,7 +215,23 @@ export function createInitialData() {
       makeAtt(207, 2, '2026-12-11', '09:00', '18:00', '09:00', '18:00', 'GPS', ''),
       makeAtt(208, 3, '2026-12-12', '13:00', '17:00', '13:00', '17:00', 'GPS', '')
     ],
-    activeShifts: {}
+    activeShifts: {},
+    taxData: {
+      accountantName: '성남세무회계 김세무사',
+      accountantContact: 'tax@example.kr',
+      includeNonTaxMeal: true,
+      monthlySales: {
+        '2026-12': {
+          card: 18500000,
+          cash: 1200000,
+          delivery: 6800000,
+          etc: 500000,
+          memo: '배민·쿠팡이츠 정산 합산 완료, 김민지·이도현 4대보험 유지',
+          receipts: []
+        }
+      },
+      reportLogs: []
+    }
   };
 
   const store2 = {
@@ -248,7 +264,23 @@ export function createInitialData() {
       makeAtt(602, 501, '2026-12-04', '10:00', '15:00', '10:00', '15:00', 'GPS', ''),
       makeAtt(603, 501, '2026-12-09', '10:00', '15:00', '10:00', '15:00', 'GPS', '')
     ],
-    activeShifts: {}
+    activeShifts: {},
+    taxData: {
+      accountantName: '성남세무회계 김세무사',
+      accountantContact: 'tax@example.kr',
+      includeNonTaxMeal: true,
+      monthlySales: {
+        '2026-12': {
+          card: 24000000,
+          cash: 800000,
+          delivery: 9200000,
+          etc: 0,
+          memo: '판교점 12월 POS 마감 합계 반영',
+          receipts: []
+        }
+      },
+      reportLogs: []
+    }
   };
 
   return { activeStoreId: 'store-1', stores: [store1, store2], platformConfig: loadPlatformConfigLocal() };
@@ -329,7 +361,9 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
 
     const rawGps = { ...(st.store_gps || {}) };
     const subscription = rawGps._subscription || null;
+    const taxData = rawGps._taxData || null;
     delete rawGps._subscription;
+    delete rawGps._taxData;
 
     return {
       id: st.id,
@@ -337,6 +371,7 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
       workplaceSize: st.workplace_size || 'under5',
       storeGps: rawGps,
       subscription,
+      taxData,
       employees: storeEmps,
       attendances: storeAtts,
       activeShifts
@@ -367,7 +402,8 @@ async function pushRootDataToSupabase(rootData) {
     workplace_size: st.workplaceSize || 'under5',
     store_gps: {
       ...(st.storeGps || {}),
-      _subscription: st.subscription || null
+      _subscription: st.subscription || null,
+      _taxData: st.taxData || null
     },
     updated_at: nowIso
   }));

@@ -44,7 +44,16 @@ import {
   renderTaxTab,
   changeEmpTaxType,
   openPayslipModal,
-  closePayslipModal
+  closePayslipModal,
+  changeTaxReportMonth,
+  formatTaxAmountInput,
+  saveTaxMonthlySales,
+  handleTaxReceiptUpload,
+  removeTaxReceipt,
+  openTaxReceiptViewer,
+  exportTaxReportExcel,
+  shareTaxReportToKakao,
+  copyTaxSummaryText
 } from './ui/payrollTax.js';
 import {
   updateGuideSubTabUI,
@@ -644,6 +653,15 @@ Object.assign(window, {
   changeEmpTaxType: (empId, newType) => changeEmpTaxType(empId, newType, renderAll),
   openPayslipModal,
   closePayslipModal,
+  changeTaxReportMonth: (ymVal) => changeTaxReportMonth(ymVal, renderAll),
+  formatTaxAmountInput,
+  saveTaxMonthlySales: (e) => saveTaxMonthlySales(e, renderAll),
+  handleTaxReceiptUpload: (e) => handleTaxReceiptUpload(e, renderAll),
+  removeTaxReceipt: (idx) => removeTaxReceipt(idx, renderAll),
+  openTaxReceiptViewer,
+  exportTaxReportExcel: (scope) => exportTaxReportExcel(scope, renderAll),
+  shareTaxReportToKakao: (scope) => shareTaxReportToKakao(scope, renderAll),
+  copyTaxSummaryText,
   syncSimHours,
   syncSimCoreHours,
   setSimModel,
