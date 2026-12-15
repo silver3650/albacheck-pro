@@ -44,15 +44,15 @@
 </head>
 <body class="min-h-screen flex flex-col text-slate-900 bg-slate-100">
 
-  <!-- Toast Notification (모바일 상단 헤더 버튼을 가리지 않도록 top-16 배치) -->
+  <!-- Toast Notification -->
   <div id="toast-container" class="fixed top-16 sm:top-4 right-3 sm:right-4 z-[120] flex flex-col gap-2 pointer-events-none max-w-xs sm:max-w-sm"></div>
 
   <!-- ===================================================================== -->
-  <!-- FULLSCREEN ONBOARDING / LOGIN PAGE (사장님·알바생 카카오 간편 로그인)   -->
+  <!-- FULLSCREEN ONBOARDING / LOGIN PAGE (이름·휴대폰 번호 간편 가입·로그인) -->
   <!-- ===================================================================== -->
   <div id="onboarding-page" class="hidden fixed inset-0 z-[95] bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 overflow-y-auto flex items-center justify-center p-4">
     <div class="w-full max-w-md my-auto">
-      <!-- STEP 1: 카카오톡 간편 로그인 시작 -->
+      <!-- STEP 1: 사장님 / 알바생 선택 -->
       <div id="ob-step-1" class="bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border border-slate-200 space-y-6">
         <div class="text-center space-y-2">
           <div class="w-14 h-14 rounded-2xl bg-brand-600 text-white flex items-center justify-center font-black text-2xl mx-auto shadow-lg">
@@ -61,17 +61,17 @@
           <div id="ob-top-badge" class="inline-block px-3 py-1 rounded-full bg-indigo-50 text-brand-700 text-xs font-black">2026 근로기준법 · 주휴수당 · 4대보험</div>
           <h1 id="ob-main-title" class="text-2xl font-black text-slate-900 tracking-tight">알바체크 PRO 시작하기</h1>
           <p id="ob-main-desc" class="text-xs sm:text-sm font-semibold text-slate-500 leading-relaxed">
-            <strong>카카오톡 간편 로그인</strong>으로 본인 인증 후<br/>내가 운영하거나 근무하는 매장을 선택해 바로 이용하세요.
+            <strong>이름과 휴대폰 번호</strong>로 간편하게 가입·로그인하고<br/>내가 운영하거나 근무하는 매장을 바로 관리하세요.
           </p>
         </div>
 
         <div class="space-y-3">
-          <button id="btn-ob-boss-signup" type="button" onclick="openBossLoginPanel()" class="w-full py-4 px-5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2.5">
-            <i class="fa-solid fa-comment text-lg"></i> 사장님 카카오톡 간편 로그인 · 시작하기
+          <button id="btn-ob-boss-signup" type="button" onclick="openBossLoginPanel()" class="w-full py-4 px-5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm sm:text-base shadow-md transition-all flex items-center justify-center gap-2">
+            👔 사장님 회원가입 · 로그인 (매장개설)
           </button>
 
           <button id="btn-ob-worker-start" type="button" onclick="openInviteSignupModal()" class="w-full py-3.5 px-5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-black text-xs sm:text-sm transition-all flex items-center justify-center gap-2">
-            🙋‍♂️ 알바생 카카오톡 간편 로그인
+            🙋‍♂️ 알바생 회원가입 · 근무 매장 입장
           </button>
         </div>
 
@@ -81,61 +81,66 @@
           <div>✅ 업종별 필수서류(근로계약서·보건증) 자동 압축보관</div>
         </div>
 
-        <!-- 샘플 매장 둘러보기 (사장님/일반 접속 전용) -->
-        <div id="ob-demo-wrap" class="pt-2 border-t border-slate-100 text-center">
+        <!-- 신규 약관동의 회원가입 페이지 & 샘플 매장 둘러보기 -->
+        <div id="ob-demo-wrap" class="pt-2 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
+          <a href="./signup.html" class="w-full py-2.5 px-4 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-brand-800 text-xs font-black transition-colors">
+            ✨ 약관 동의 후 신규 회원가입하기 (사장님 · 알바생) →
+          </a>
           <button type="button" onclick="enterDemoAsBoss()" class="text-xs font-black text-slate-500 hover:text-brand-700 underline underline-offset-4">
             👀 샘플 매장 먼저 둘러보기 →
           </button>
         </div>
 
-        <!-- 이용약관 및 개인정보 처리방침 안내 -->
-        <div class="pt-3 border-t border-slate-100 text-center space-y-1.5">
-          <p class="text-[11px] font-semibold text-slate-400">
-            로그인 및 서비스 이용 시 아래 약관 및 방침에 동의하는 것으로 간주됩니다.
-          </p>
+        <!-- 이용약관 및 개인정보 처리방침 · 사업자 정보 안내 -->
+        <div class="pt-3 border-t border-slate-100 text-center space-y-2">
           <div class="flex items-center justify-center gap-3 text-[11px] font-extrabold text-slate-500">
             <a href="./terms.html" target="_blank" rel="noopener noreferrer" class="hover:text-brand-700 underline underline-offset-2">서비스 이용약관</a>
             <span class="text-slate-300">|</span>
             <a href="./privacy.html" target="_blank" rel="noopener noreferrer" class="text-slate-700 hover:text-brand-700 underline underline-offset-2 font-black">개인정보 처리방침</a>
           </div>
+          <div class="text-[10px] font-semibold text-slate-400 leading-relaxed space-y-0.5">
+            <div class="site-company-line">상호: [상호명 입력] · 대표: [대표자명 입력] · 사업자등록번호: [000-00-00000]</div>
+            <div class="site-address-line">주소: [사업장 주소 입력]</div>
+            <div class="font-bold text-slate-500 pt-0.5">Copyright © 2026 알바체크 PRO. All rights reserved.</div>
+          </div>
         </div>
       </div>
 
-      <!-- STEP 1-B: 사장님 카카오톡 간편 로그인 & 내 운영 매장 선택 패널 -->
+      <!-- STEP 1-B: 사장님 이름·전화번호 회원가입 및 운영 매장 선택 패널 -->
       <div id="ob-boss-login-panel" class="hidden bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span class="px-2.5 py-0.5 rounded-lg bg-kakao-yellow text-kakao-brown text-[11px] font-black">사장님 전용 · 카카오 간편 인증</span>
-            <h2 class="text-lg font-black text-slate-900 mt-1">사장님 로그인 · 내 운영 매장</h2>
+            <span class="px-2.5 py-0.5 rounded-lg bg-indigo-100 text-brand-800 text-[11px] font-black">사장님 전용 · 간편 가입 및 로그인</span>
+            <h2 class="text-lg font-black text-slate-900 mt-1">사장님 가입 · 내 운영 매장</h2>
           </div>
           <button type="button" onclick="closeBossLoginPanel()" class="text-xs font-black text-slate-500 hover:text-slate-900">← 뒤로</button>
         </div>
 
-        <!-- 1단계: 사장님 카카오 본인 인증 입력 -->
+        <!-- 1단계: 사장님 이름·전화번호 입력 -->
         <div id="ob-boss-auth-step" class="space-y-3">
           <p class="text-xs font-semibold text-slate-500 leading-relaxed">
-            대표자 성명과 휴대폰 번호로 인증하면 <strong>본인이 운영하는 매장만</strong> 표시됩니다. (타 매장 비공개)
+            대표자 <strong>성명과 휴대폰 번호</strong>를 입력하면 기존 운영 매장을 불러오거나 <strong>매장정보·구독 플랜을 선택해 새 매장을 생성</strong>할 수 있습니다.
           </p>
           <form onsubmit="submitBossKakaoAuth(event)" class="space-y-3">
             <div>
-              <label class="block text-xs font-extrabold text-slate-700 mb-1">대표자 성명 (카카오 인증) *</label>
+              <label class="block text-xs font-extrabold text-slate-700 mb-1">대표자 성명 (이름) *</label>
               <input type="text" id="ob-boss-login-name" required placeholder="예: 김사장" class="w-full px-3.5 py-2.5 text-sm font-bold border-2 border-slate-300 rounded-xl focus:border-brand-600 focus:outline-none" />
             </div>
             <div>
-              <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰(연락처) 번호 *</label>
+              <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 번호 *</label>
               <input type="tel" id="ob-boss-login-phone" maxlength="13" required placeholder="010-0000-0000" oninput="formatPhoneInput(this)" class="w-full px-3.5 py-2.5 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums focus:border-brand-600 focus:outline-none" />
             </div>
-            <button type="submit" class="w-full py-3.5 rounded-2xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md flex items-center justify-center gap-2">
-              <i class="fa-solid fa-comment"></i> 카카오톡 인증하고 내 운영 매장 보기 →
+            <button type="submit" class="w-full py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-black text-sm shadow-md flex items-center justify-center gap-2">
+              이름·전화번호로 계속하기 (매장 생성 · 입장) →
             </button>
           </form>
         </div>
 
-        <!-- 2단계: 인증된 사장님의 운영 매장만 선택 -->
+        <!-- 2단계: 인증된 사장님의 운영 매장 선택 또는 신규 매장 생성 -->
         <div id="ob-boss-stores-step" class="hidden space-y-3">
           <div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-2">
-            <div id="ob-boss-auth-summary" class="text-xs font-black text-indigo-950 truncate">👔 대표자 인증 완료</div>
-            <button type="button" onclick="backToBossKakaoAuth()" class="text-[11px] font-black text-brand-700 underline shrink-0">계정 변경</button>
+            <div id="ob-boss-auth-summary" class="text-xs font-black text-indigo-950 truncate">👔 대표자 확인 완료</div>
+            <button type="button" onclick="backToBossKakaoAuth()" class="text-[11px] font-black text-brand-700 underline shrink-0">정보 수정</button>
           </div>
 
           <div class="space-y-2">
@@ -144,7 +149,7 @@
           </div>
 
           <button type="button" onclick="startNewStoreFromBossLogin()" class="w-full py-3 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white font-black text-xs sm:text-sm shadow-md">
-            + 새 운영 매장 생성하기 (사업자등록증 · 구독 설정)
+            + 새 운영 매장 생성하기 (매장정보 · 구독 플랜 선택)
           </button>
         </div>
 
@@ -159,7 +164,7 @@
       <div id="ob-step-2" class="hidden bg-white rounded-3xl p-6 sm:p-7 shadow-2xl border border-slate-200 space-y-4">
         <div class="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
-            <span class="px-2.5 py-0.5 rounded-lg bg-kakao-yellow text-kakao-brown text-[11px] font-black">STEP 2 · 카카오 인증 완료</span>
+            <span class="px-2.5 py-0.5 rounded-lg bg-indigo-100 text-brand-800 text-[11px] font-black">STEP 2 · 매장 정보 · 구독 플랜</span>
             <h2 class="text-lg font-black text-slate-900 mt-1">내 첫 매장 생성하기</h2>
           </div>
           <button type="button" onclick="backToOnboardingStep1()" class="text-xs font-black text-slate-500 hover:text-slate-900">← 이전</button>
@@ -191,7 +196,6 @@
             <div>
               <label class="block text-[11px] font-extrabold text-slate-600 mb-1">휴대폰 번호 * <span class="text-brand-600 font-black">(직접 입력)</span></label>
               <input type="tel" id="ob-phone" maxlength="13" placeholder="010-0000-0000" oninput="formatPhoneInput(this); document.getElementById('ob-phone-error')?.classList.add('hidden'); this.classList.remove('border-rose-500', 'bg-rose-50');" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
-              <p class="text-[10px] font-bold text-slate-500 mt-1">사업자등록증에 없어 직접 입력해 주세요.</p>
               <p id="ob-phone-error" class="hidden text-[11px] font-black text-rose-600 mt-0.5">⚠️ 휴대폰 번호를 입력해 주세요.</p>
             </div>
           </div>
@@ -302,7 +306,7 @@
           <span class="text-slate-300">⇄</span>
         </button>
 
-        <!-- 로그아웃 버튼 (모바일 터치 최적화) -->
+        <!-- 로그아웃 버튼 -->
         <button id="btn-header-logout" type="button" data-action="logout" onclick="logoutUser()" title="로그아웃" aria-label="로그아웃" class="px-2.5 py-1.5 min-w-[34px] min-h-[34px] rounded-xl bg-rose-50 hover:bg-rose-100 active:bg-rose-200 text-rose-700 border border-rose-300 text-[11px] sm:text-xs font-black flex items-center justify-center gap-1 cursor-pointer touch-manipulation">
           <i class="fa-solid fa-right-from-bracket pointer-events-none"></i>
           <span class="hidden md:inline pointer-events-none">로그아웃</span>
@@ -559,7 +563,7 @@
             </div>
           </div>
 
-          <!-- 현재 출근 중 · 미퇴근 강제 마감 패널 (근무 중인 직원이 있을 때 표시) -->
+          <!-- 현재 출근 중 · 미퇴근 강제 마감 패널 -->
           <div id="boss-active-shifts-section" class="hidden bg-white rounded-3xl border-2 border-rose-300 p-5 shadow-sm space-y-3">
             <div class="flex items-center justify-between gap-2">
               <h2 class="text-base sm:text-lg font-black text-rose-900">🔴 현재 출근 중 · 미퇴근 강제 마감</h2>
@@ -655,7 +659,7 @@
               </div>
             </div>
 
-            <!-- 이번 주 주휴수당 달성 게이지 (주 15h 이상 계약자 전용) -->
+            <!-- 이번 주 주휴수당 달성 게이지 -->
             <div id="wd-holiday-gauge-box" class="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-black text-indigo-950">이번 주 주휴수당 (<span id="wd-week-hours">0시간 / 15시간</span>)</span>
@@ -980,14 +984,18 @@
         </div>
       </section>
 
-      <!-- 공통 하단 약관 푸터 (모바일·PC 사장님/알바생 모두 접근 가능) -->
-      <footer class="pt-4 pb-2 text-center text-[11px] font-bold text-slate-400 space-y-1">
+      <!-- 공통 하단 약관 및 사업자 정보 푸터 -->
+      <footer class="pt-5 pb-3 border-t border-slate-200/80 text-center text-[11px] font-bold text-slate-400 space-y-1.5">
         <div class="flex items-center justify-center gap-3">
           <a href="./terms.html" target="_blank" rel="noopener noreferrer" class="hover:text-slate-700 underline underline-offset-2">서비스 이용약관</a>
           <span class="text-slate-300">|</span>
           <a href="./privacy.html" target="_blank" rel="noopener noreferrer" class="text-slate-600 hover:text-brand-700 underline underline-offset-2 font-black">개인정보 처리방침</a>
         </div>
-        <div class="text-[10px]">© 2026 알바체크 PRO · albacheckpro.kr</div>
+        <div class="text-[11px] font-semibold text-slate-500 leading-relaxed space-y-0.5">
+          <div class="site-company-line">상호: [상호명 입력] · 대표: [대표자명 입력] · 사업자등록번호: [000-00-00000]</div>
+          <div class="site-address-line">주소: [사업장 주소 입력]</div>
+        </div>
+        <div class="text-[10px] font-bold text-slate-400">Copyright © 2026 알바체크 PRO (albacheckpro.kr). All rights reserved.</div>
       </footer>
 
     </main>
@@ -1116,14 +1124,14 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODAL 0-B: 알바생 카카오 간편 로그인 & 내 근무 매장 선택 / 초대 합류 모달 -->
+  <!-- MODAL 0-B: 알바생 이름·전화번호 회원가입 & 근무 매장 선택 / 합류 모달   -->
   <!-- ===================================================================== -->
   <div id="invite-signup-modal" class="hidden fixed inset-0 z-[98] bg-slate-900/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4 my-auto">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-emerald-300 space-y-4 my-auto">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
         <div>
-          <span class="px-2.5 py-0.5 rounded-lg bg-kakao-yellow text-kakao-brown text-xs font-black">알바생 전용 · 카카오 간편 로그인</span>
-          <h3 class="text-lg font-black text-slate-900 mt-1">알바생 로그인 · 내 근무 매장 선택</h3>
+          <span class="px-2.5 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black">알바생 전용 · 간편 가입 및 입장</span>
+          <h3 class="text-lg font-black text-slate-900 mt-1">알바생 가입 · 근무 매장 선택</h3>
         </div>
         <button id="btn-close-invite-modal" type="button" onclick="closeInviteSignupModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
       </div>
@@ -1135,17 +1143,17 @@
           <span id="inv-url-code-badge" class="px-2 py-0.5 rounded-md bg-emerald-700 text-white text-[10px] font-black">CODE</span>
         </div>
         <div id="inv-url-store-name" class="text-sm font-black text-emerald-950">매장명</div>
-        <div class="text-[11px] font-semibold text-emerald-800">카카오 로그인 후 이 매장에 합류하거나 기존 근무 매장을 선택하세요.</div>
+        <div class="text-[11px] font-semibold text-emerald-800">이름과 휴대폰 번호를 입력한 뒤 근무 매장을 선택해 입장하세요.</div>
       </div>
 
-      <!-- STEP 1: 알바생 카카오톡 간편 인증 -->
+      <!-- STEP 1: 알바생 이름·휴대폰 번호 입력 -->
       <div id="inv-step-kakao-auth" class="space-y-3">
         <p class="text-xs font-semibold text-slate-500 leading-relaxed">
-          성명과 휴대폰 번호로 로그인하면 <strong>내가 실제로 근무하는 매장만</strong> 표시됩니다. (2곳 이상 동시 근무 지원)
+          <strong>성명과 휴대폰 번호</strong>로 가입·로그인하면 초대받은 매장 합류 및 <strong>내가 근무 중인 매장 선택</strong>이 가능합니다.
         </p>
         <form onsubmit="submitWorkerKakaoAuth(event)" class="space-y-3">
           <div>
-            <label class="block text-xs font-extrabold text-slate-700 mb-1">카카오 인증 성명 *</label>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">성명 (이름) *</label>
             <input type="text" id="inv-auth-name" required placeholder="예: 김민지" class="w-full px-3.5 py-2.5 text-sm font-bold border-2 border-slate-300 rounded-xl focus:border-brand-600 focus:outline-none" />
           </div>
           <div>
@@ -1154,30 +1162,24 @@
           </div>
           <div class="flex gap-2 pt-1">
             <button id="btn-cancel-invite-modal" type="button" onclick="closeInviteSignupModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">취소</button>
-            <button type="submit" class="flex-[2] py-3 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md flex items-center justify-center gap-1.5">
-              <i class="fa-solid fa-comment"></i> 카카오 간편 로그인 →
+            <button type="submit" class="flex-[2] py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-md flex items-center justify-center gap-1.5">
+              다음: 근무 매장 선택하기 →
             </button>
           </div>
         </form>
       </div>
 
-      <!-- STEP 2: 본인 근무 매장 선택 & 초대 매장 신규 합류 -->
+      <!-- STEP 2: 근무 매장 선택 & 초대 매장 신규 합류 -->
       <div id="inv-step-store-select" class="hidden space-y-4">
         <div class="p-3 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-between gap-2">
-          <div id="inv-worker-auth-summary" class="text-xs font-black text-slate-900 truncate">🙋‍♂️ 본인 인증 완료</div>
-          <button type="button" onclick="backToWorkerKakaoAuth()" class="text-[11px] font-black text-brand-700 underline shrink-0">계정 변경</button>
-        </div>
-
-        <!-- 내가 근무 중인 매장 목록 (근무하지 않는 매장은 절대 미노출) -->
-        <div class="space-y-2">
-          <div class="text-[11px] font-black text-slate-500">🏪 내가 근무 중인 매장 선택</div>
-          <div id="inv-my-stores-list" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+          <div id="inv-worker-auth-summary" class="text-xs font-black text-slate-900 truncate">🙋‍♂️ 본인 확인 완료</div>
+          <button type="button" onclick="backToWorkerKakaoAuth()" class="text-[11px] font-black text-brand-700 underline shrink-0">정보 수정</button>
         </div>
 
         <!-- 초대링크 또는 초대코드로 새 근무 매장 합류하기 -->
         <div id="inv-join-new-store-box" class="hidden p-4 rounded-2xl bg-emerald-50/80 border-2 border-emerald-300 space-y-3">
           <div class="space-y-0.5">
-            <div class="text-[11px] font-black text-emerald-700">✨ 초대받은 신규 근무 매장 합류</div>
+            <div class="text-[11px] font-black text-emerald-700">✨ 초대받은 근무 매장 합류 · 입장</div>
             <div id="inv-join-store-info" class="text-xs font-bold text-slate-700 space-y-0.5"></div>
           </div>
           <form onsubmit="submitInviteSignup(event)" class="space-y-2.5">
@@ -1192,14 +1194,20 @@
               </div>
             </div>
             <button type="submit" id="btn-inv-join-submit" class="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs sm:text-sm shadow-sm">
-              이 매장에 직원으로 합류하고 로그인 →
+              이 매장에 직원으로 합류하고 입장 →
             </button>
           </form>
         </div>
 
-        <!-- 다른 매장 초대코드 직접 입력 (추가 근무지 등록용) -->
+        <!-- 내가 근무 중인 매장 목록 선택 -->
+        <div class="space-y-2">
+          <div class="text-[11px] font-black text-slate-500">🏪 근무 매장 선택하여 입장</div>
+          <div id="inv-my-stores-list" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- 다른 매장 초대코드 직접 입력 -->
         <div id="inv-manual-code-box" class="pt-3 border-t border-slate-100 space-y-1.5">
-          <label class="block text-[11px] font-black text-slate-500">➕ 새 근무지 초대코드가 있으신가요? (선택)</label>
+          <label class="block text-[11px] font-black text-slate-500">➕ 매장 초대코드 직접 입력 (신규 근무지 합류)</label>
           <div class="flex gap-1.5">
             <input type="text" id="inv-manual-code-input" placeholder="예: CARE-7291" class="flex-1 px-3 py-2 text-xs font-bold uppercase border-2 border-slate-300 rounded-xl focus:border-brand-600 focus:outline-none" />
             <button type="button" onclick="lookupInviteCodeForWorker()" class="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black shrink-0">코드 확인</button>
@@ -1221,14 +1229,14 @@
   <div id="invite-share-modal" class="hidden fixed inset-0 z-[85] bg-slate-900/75 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border-2 border-amber-300 space-y-4">
       <div class="flex items-center justify-between border-b border-slate-100 pb-3">
-        <h3 class="text-lg font-black text-slate-900">💬 알바생 카카오톡 초대링크 전송</h3>
+        <h3 class="text-lg font-black text-slate-900">💬 알바생 초대링크 전송</h3>
         <button type="button" onclick="closeInviteShareModal()" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-black text-slate-700">✕</button>
       </div>
-      <p class="text-xs font-bold text-slate-600">아래 안내문을 복사해 알바생 카카오톡에 붙여넣기 하세요. 링크 클릭 시 <strong>이 매장으로 자동 연결</strong>되어 다른 업체와 섞이지 않습니다.</p>
+      <p class="text-xs font-bold text-slate-600">아래 안내문을 복사해 알바생 카카오톡에 붙여넣기 하세요. 링크 클릭 시 <strong>이 매장으로 자동 연결</strong>되어 이름·전화번호 입력 후 바로 입장할 수 있습니다.</p>
       <textarea id="invite-share-text" rows="6" readonly class="w-full p-3.5 rounded-2xl bg-amber-50/70 border-2 border-amber-300 text-xs font-bold text-slate-800 leading-relaxed focus:outline-none"></textarea>
       <div class="flex gap-2">
         <button type="button" onclick="closeInviteShareModal()" class="flex-1 py-2.5 rounded-xl bg-slate-200 font-extrabold text-sm">닫기</button>
-        <button type="button" onclick="copyFormattedInviteMessage()" class="flex-1 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md">📋 카톡 안내문 전체 복사</button>
+        <button type="button" onclick="copyFormattedInviteMessage()" class="flex-1 py-2.5 rounded-xl bg-kakao-yellow hover:brightness-95 text-kakao-brown font-black text-sm shadow-md">📋 초대 안내문 전체 복사</button>
       </div>
     </div>
   </div>
@@ -1248,7 +1256,7 @@
   </div>
 
   <!-- ===================================================================== -->
-  <!-- MODAL 1: 매장 정보 등록/수정 & 사업자등록증 OCR & GPS 반경 모달          -->
+  <!-- MODAL 1: 매장 정보 등록/수정 & 사업자등록증 OCR & 구독 플랜 모달         -->
   <!-- ===================================================================== -->
   <div id="store-gps-modal" class="hidden fixed inset-0 z-[80] bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl border-2 border-slate-200 space-y-4">
@@ -1310,9 +1318,8 @@
             <input type="text" id="sg-bizno" placeholder="000-00-00000" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
           </div>
           <div>
-            <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 / 매장 연락처 * <span class="text-brand-600 font-black">(직접 입력)</span></label>
+            <label class="block text-xs font-extrabold text-slate-700 mb-1">휴대폰 / 매장 연락처 *</label>
             <input type="tel" id="sg-phone" maxlength="13" placeholder="010-0000-0000" oninput="formatPhoneInput(this); document.getElementById('sg-phone-error')?.classList.add('hidden'); this.classList.remove('border-rose-500', 'bg-rose-50');" class="w-full px-3.5 py-2 text-sm font-bold border-2 border-slate-300 rounded-xl tabular-nums" />
-            <p class="text-[10px] font-bold text-slate-500 mt-0.5">사업자등록증에 없어 직접 입력해 주세요.</p>
             <p id="sg-phone-error" class="hidden text-[11px] font-black text-rose-600 mt-0.5">⚠️ 연락처를 입력해 주세요.</p>
           </div>
           <div class="sm:col-span-2">
@@ -1324,7 +1331,7 @@
         <!-- 신규 매장 생성 시 시작할 구독 플랜 선택 -->
         <div id="sg-plan-wrap" class="hidden p-3.5 rounded-2xl bg-amber-50/70 border-2 border-amber-200 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <label class="block text-xs font-black text-amber-950">💳 시작할 구독 플랜 선택</label>
+            <label class="block text-xs font-black text-amber-950">💳 시작할 구독 플랜 선택 *</label>
             <button type="button" onclick="openPlanGuideModal('store_create')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-amber-100 border border-amber-300 text-brand-700 text-[11px] font-black shadow-sm transition-colors">
               📋 요금제·서비스 비교
             </button>
@@ -1335,7 +1342,7 @@
             <option value="pro">🚀 PRO 플랜 구독 신청 (월 9,900원 · 승인 후 적용)</option>
             <option value="business">🏢 Business 플랜 구독 신청 (월 24,900원 · 다점포)</option>
           </select>
-          <p class="text-[10px] font-bold text-amber-800">매장 생성 후 대시보드 상단에서 언제든 플랜을 변경하거나 업그레이드할 수 있습니다.</p>
+          <p class="text-[10px] font-bold text-amber-800">매장 생성 후 전체메뉴에서 언제든 플랜을 변경하거나 업그레이드할 수 있습니다.</p>
         </div>
 
         <!-- 업종별 근로자 필수 제출 서류 안내 -->

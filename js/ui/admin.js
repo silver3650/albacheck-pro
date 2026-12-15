@@ -1,4 +1,10 @@
 import { BUSINESS_REQUIRED_DOCS } from '../config/constants.js';
+import {
+  getDefaultPlatformConfig,
+  normalizePlatformConfig,
+  DEFAULT_TERMS_TEXT,
+  DEFAULT_PRIVACY_TEXT
+} from '../services/storage.js';
 import { state, loadData, saveData, initCloudSync, showToast } from '../state/store.js';
 import { fmtWon } from '../utils/helpers.js';
 import { calculateMonthlyPayroll } from '../utils/laborEngine.js';
@@ -21,9 +27,17 @@ const ADMIN_CREDENTIALS = {
 const ADMIN_SESSION_KEY = 'albacheck_super_admin_auth';
 
 const adminState = {
-  activeTab: 'stores', // 'stores' | 'bosses' | 'workers'
+  activeTab: 'stores', // 'stores' | 'bosses' | 'workers' | 'legal'
   search: ''
 };
+
+function escapeHtmlAttr(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
 
 // =========================================================================
 // 총괄 관리자 인증 및 세션 제어
@@ -102,7 +116,9 @@ export function initAdminStandalonePage() {
     applyQuickExtendMonths,
     applyQuickPromoPreset,
     saveAdminSubscription,
-    approvePendingSubRequest
+    approvePendingSubRequest,
+    saveAdminLegalConfig,
+    resetAdminLegalDefault
   });
 
   if (isAdminAuthenticated()) {
@@ -424,6 +440,51 @@ export function saveAdminSubscription(e) {
 }
 
 // =========================================================================
+// 이용약관 · 개인정보 처리방침 · 사업자 정보 텍스트 편집 및 저장
+// =========================================================================
+
+export function saveAdminLegalConfig(e) {
+  e.preventDefault();
+  if (!state.rootData) return;
+
+  const updated = normalizePlatformConfig({
+    companyName: document.getElementById('adm-legal-company')?.value,
+    ceoName: document.getElementById('adm-legal-ceo')?.value,
+    bizNumber: document.getElementById('adm-legal-bizno')?.value,
+    address: document.getElementById('adm-legal-address')?.value,
+    supportContact: document.getElementById('adm-legal-contact')?.value,
+    effectiveDate: document.getElementById('adm-legal-date')?.value,
+    termsTitle: document.getElementById('adm-legal-terms-title')?.value,
+    termsText: document.getElementById('adm-legal-terms-text')?.value,
+    privacyTitle: document.getElementById('adm-legal-privacy-title')?.value,
+    privacyText: document.getElementById('adm-legal-privacy-text')?.value,
+    updatedAt: new Date().toISOString()
+  });
+
+  state.rootData.platformConfig = updated;
+  saveData();
+  renderAdminDashboard();
+  showToast('✅ 이용약관·개인정보 처리방침 및 사업자 정보가 저장되었습니다! (즉시 반영)', 'success');
+}
+
+export function resetAdminLegalDefault(target = 'all') {
+  const def = getDefaultPlatformConfig();
+  if (target === 'terms' || target === 'all') {
+    const tEl = document.getElementById('adm-legal-terms-text');
+    const titleEl = document.getElementById('adm-legal-terms-title');
+    if (tEl) tEl.value = DEFAULT_TERMS_TEXT;
+    if (titleEl) titleEl.value = def.termsTitle;
+  }
+  if (target === 'privacy' || target === 'all') {
+    const pEl = document.getElementById('adm-legal-privacy-text');
+    const titleEl = document.getElementById('adm-legal-privacy-title');
+    if (pEl) pEl.value = DEFAULT_PRIVACY_TEXT;
+    if (titleEl) titleEl.value = def.privacyTitle;
+  }
+  showToast('기본 표준 문구를 불러왔습니다. 하단 [저장하기] 버튼을 눌러 반영해 주세요.', 'info');
+}
+
+// =========================================================================
 // 플랫폼 전체 통계 계산 및 관리자 대시보드 렌더링
 // =========================================================================
 
@@ -564,7 +625,7 @@ export function renderAdminDashboard() {
   }
 
   // 2. 탭 버튼 활성화 스타일
-  ['stores', 'bosses', 'workers'].forEach(t => {
+  ['stores', 'bosses', 'workers', 'legal'].forEach(t => {
     const btn = document.getElementById(`adm-tab-btn-${t}`);
     if (!btn) return;
     btn.className = adminState.activeTab === t
@@ -572,9 +633,106 @@ export function renderAdminDashboard() {
       : 'px-4 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all';
   });
 
+  const searchInput = document.getElementById('adm-search-input');
+  if (searchInput) {
+    searchInput.classList.toggle('hidden', adminState.activeTab === 'legal');
+  }
+
   // 3. 탭별 리스트 콘텐츠 렌더링
   const contentEl = document.getElementById('adm-list-container');
   if (!contentEl) return;
+
+  if (adminState.activeTab === 'legal') {
+    const cfg = normalizePlatformConfig(state.rootData?.platformConfig);
+    const updatedLabel = cfg.updatedAt
+      ? `마지막 저장: ${new Date(cfg.updatedAt).toLocaleString('ko-KR')}`
+      : '아직 수정 내역 없음 (기본 표준 문구 사용 중)';
+
+    contentEl.innerHTML = `
+      <form onsubmit="saveAdminLegalConfig(event)" class="p-4 sm:p-6 space-y-6 bg-white">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+          <div>
+            <h2 class="text-base sm:text-lg font-black text-slate-900">📜 서비스 이용약관 · 개인정보 처리방침 · 사업자 정보 편집</h2>
+            <p class="text-xs font-semibold text-slate-500 mt-0.5">여기서 수정 후 저장하면 <strong>terms.html · privacy.html · 메인 푸터</strong>에 실시간으로 반영됩니다. (${updatedLabel})</p>
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <a href="./terms.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-black">📄 이용약관 보기 ↗</a>
+            <a href="./privacy.html" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-brand-800 text-xs font-black">🔒 처리방침 보기 ↗</a>
+          </div>
+        </div>
+
+        <!-- 1. 공통 사업자 및 하단 푸터 정보 -->
+        <div class="p-4 sm:p-5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="text-xs sm:text-sm font-black text-slate-800">1. 사업자 및 고객센터 공통 정보 (약관 하단 · 사이트 푸터 자동 반영)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">상호명 *</label>
+              <input type="text" id="adm-legal-company" required value="${escapeHtmlAttr(cfg.companyName)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">대표자명 *</label>
+              <input type="text" id="adm-legal-ceo" required value="${escapeHtmlAttr(cfg.ceoName)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">사업자등록번호 *</label>
+              <input type="text" id="adm-legal-bizno" required value="${escapeHtmlAttr(cfg.bizNumber)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white tabular-nums" />
+            </div>
+            <div class="sm:col-span-2">
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">사업장 주소 *</label>
+              <input type="text" id="adm-legal-address" required value="${escapeHtmlAttr(cfg.address)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">고객센터 이메일 / 연락처</label>
+              <input type="text" id="adm-legal-contact" value="${escapeHtmlAttr(cfg.supportContact)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-600 mb-1">약관·방침 시행일자</label>
+              <input type="date" id="adm-legal-date" value="${escapeHtmlAttr(cfg.effectiveDate)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. 서비스 이용약관 텍스트 편집 -->
+        <div class="p-4 sm:p-5 rounded-2xl bg-indigo-50/40 border-2 border-indigo-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs sm:text-sm font-black text-brand-900">2. 서비스 이용약관 본문 (terms.html)</div>
+            <button type="button" onclick="resetAdminLegalDefault('terms')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-300 text-brand-700 text-[11px] font-black">기본 표준 문구 불러오기</button>
+          </div>
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-600 mb-1">문서 제목</label>
+            <input type="text" id="adm-legal-terms-title" required value="${escapeHtmlAttr(cfg.termsTitle)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-600 mb-1">본문 내용 (제1조, 제2조 등 조항 제목은 줄 첫머리에 입력하면 자동 강조됩니다)</label>
+            <textarea id="adm-legal-terms-text" rows="13" required class="w-full p-3.5 text-xs sm:text-sm font-medium leading-relaxed border-2 border-slate-300 rounded-2xl bg-white focus:border-brand-600 focus:outline-none">${escapeHtmlAttr(cfg.termsText)}</textarea>
+          </div>
+        </div>
+
+        <!-- 3. 개인정보 처리방침 텍스트 편집 -->
+        <div class="p-4 sm:p-5 rounded-2xl bg-emerald-50/40 border-2 border-emerald-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs sm:text-sm font-black text-emerald-950">3. 개인정보 처리방침 본문 (privacy.html)</div>
+            <button type="button" onclick="resetAdminLegalDefault('privacy')" class="px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-100 border border-emerald-300 text-emerald-800 text-[11px] font-black">기본 표준 문구 불러오기</button>
+          </div>
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-600 mb-1">문서 제목</label>
+            <input type="text" id="adm-legal-privacy-title" required value="${escapeHtmlAttr(cfg.privacyTitle)}" class="w-full px-3 py-2 text-xs sm:text-sm font-bold border-2 border-slate-300 rounded-xl bg-white" />
+          </div>
+          <div>
+            <label class="block text-[11px] font-extrabold text-slate-600 mb-1">본문 내용 (줄바꿈 그대로 반영되며, 제1조/제2조 등 조항 제목은 자동 강조됩니다)</label>
+            <textarea id="adm-legal-privacy-text" rows="13" required class="w-full p-3.5 text-xs sm:text-sm font-medium leading-relaxed border-2 border-slate-300 rounded-2xl bg-white focus:border-brand-600 focus:outline-none">${escapeHtmlAttr(cfg.privacyText)}</textarea>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-100">
+          <button type="submit" class="px-6 py-3.5 rounded-2xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-black shadow-md transition-all">
+            💾 약관 · 방침 · 사업자 정보 저장하기 (실시간 반영)
+          </button>
+        </div>
+      </form>
+    `;
+    return;
+  }
 
   if (adminState.activeTab === 'stores') {
     const filteredStores = stores.filter(st => {

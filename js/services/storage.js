@@ -2,6 +2,139 @@ import { STORAGE_KEY } from '../config/constants.js';
 import { getSupabaseClient, isSupabaseConfigured } from '../config/supabaseConfig.js';
 import { makeAtt } from '../utils/laborEngine.js';
 
+export const PLATFORM_CONFIG_ID = '__platform_config__';
+export const PLATFORM_CONFIG_INVITE_CODE = '__PLATFORM_CFG__';
+export const PLATFORM_CONFIG_STORAGE_KEY = 'albacheck_pro_platform_config_v1';
+
+export const DEFAULT_TERMS_TEXT = `제1조 (목적)
+본 약관은 알바체크 PRO(이하 "서비스")가 제공하는 매장 근태 관리, GPS 출퇴근 기록, 주휴수당·급여·4대보험 계산 보조, 근로계약서·필수서류 보관 및 관련 제반 서비스의 이용 조건과 절차, 운영자와 회원 간의 권리·의무 및 책임사항을 규정함을 목적으로 합니다.
+
+제2조 (용어의 정의)
+1. "사장님 회원(사업주)"이란 매장을 개설하고 소속 근로자의 출퇴근, 계약서, 급여·세무 내역을 관리하기 위해 본 서비스에 가입한 자를 말합니다.
+2. "알바생 회원(근로자)"이란 사장님 회원의 초대링크 또는 초대코드를 통해 소속 매장에 연결되어 출퇴근을 기록하고 본인 급여·계약 정보를 열람하는 자를 말합니다.
+3. "구독 플랜"이란 Starter(무료), PRO, Business 등 회원이 선택한 서비스 이용 등급을 의미합니다.
+
+제3조 (회원가입 및 계정 관리)
+1. 회원은 성명, 휴대폰 번호 입력 및 필수 약관 동의를 통해 간편하게 가입할 수 있습니다.
+2. 회원은 타인의 성명이나 연락처를 도용하여 가입할 수 없으며, 등록 정보에 변경이 있는 경우 즉시 수정하여야 합니다.
+
+제4조 (서비스의 내용 및 GPS 출퇴근)
+1. 서비스는 사업주가 설정한 매장 위치 반경 내 GPS 기반 출퇴근 기록, 조기출근·연장근무 승인 관리, 월간 캘린더, 법정 임금명세서 열람 및 서류 보관 기능을 제공합니다.
+2. GPS 위치 오차, 단말기 통신 장애 등으로 실제 출퇴근 시각과 차이가 발생한 경우 알바생 회원은 출퇴근 누락 정정 요청 기능을 통해 사업주에게 수정을 요청할 수 있습니다.
+
+제5조 (노무·세무 계산 결과에 대한 면책)
+1. 본 서비스가 제공하는 주휴수당, 연장·야간 가산수당, 4대보험, 원천세(3.3%·일용근로소득) 등의 산출 결과는 2026년 대한민국 근로기준법 및 세법 기준에 따른 계산 보조 참고 자료입니다.
+2. 실제 임금 지급, 세무 신고 및 법적 분쟁에 대한 최종 확인과 책임은 사업주 및 당사자에게 있으며, 필요 시 공인노무사·세무사의 자문을 받으시기 바랍니다.
+
+제6조 (유료 구독 및 환불)
+1. 유료 구독 플랜(PRO, Business)의 이용 요금 및 혜택은 서비스 내 요금제 안내 화면에 명시된 기준을 따릅니다.
+2. 구독 변경, 연장 및 해지는 서비스 내 구독 관리 메뉴 또는 고객센터를 통해 언제든 요청할 수 있으며, 미사용 기간에 대한 환불은 관련 법령 및 내부 기준에 따라 처리됩니다.
+
+제7조 (서비스 변경 및 중단)
+운영자는 시스템 점검, 클라우드 서버 장애, 천재지변 등 불가피한 사유가 발생한 경우 서비스 제공을 일시 중단할 수 있으며, 가능한 사전 또는 사후에 공지합니다.`;
+
+export const DEFAULT_PRIVACY_TEXT = `제1조 (개인정보의 처리 목적)
+알바체크 PRO(이하 "서비스")는 다음의 목적을 위하여 개인정보를 처리합니다. 처리하고 있는 개인정보는 다음의 목적 이외의 용도로는 이용되지 않습니다.
+1. 회원 가입 의사 확인, 본인 식별 및 사장님 운영 매장·알바생 소속 근무지 연결
+2. GPS 기반 매장 출퇴근 기록, 근태 승인 관리, 주휴수당·급여·임금명세서 산출
+3. 업종별 필수 제출 서류(표준근로계약서, 보건증, 사업자등록증 등) 보관 및 관리
+4. 유료 구독 신청 확인, 고객 문의 응대 및 법령상 의무 이행
+
+제2조 (수집하는 개인정보의 항목)
+1. 사장님 회원: 대표자 성명, 휴대폰 번호, 상호명, 사업자등록번호, 매장 주소, 매장 GPS 좌표, 업종, (선택) 사업자등록증 이미지
+2. 알바생 회원: 성명, 휴대폰 번호, 입사일, 계약 근무시간, 시급, 세무 유형, (선택) 급여 계좌정보(은행명·계좌번호), 비상연락처, (선택) 근로계약서·보건증 등 서류 이미지
+3. 출퇴근 이용 시 자동 처리 항목: 출퇴근 시각, 매장 반경 이탈 여부 판별용 위치정보(GPS 좌표는 반경 계산에만 즉시 사용되며 실시간 이동 경로는 추적·저장하지 않습니다.)
+
+제3조 (개인정보의 보유 및 이용 기간)
+1. 회원 탈퇴 또는 매장 삭제 시 지체 없이 파기하는 것을 원칙으로 합니다.
+2. 단, 근로기준법 등 관계 법령에 따라 보존할 필요가 있는 임금대장·근로계약 관련 서류는 사업주의 관리 목적상 법정 보존기간(3년) 동안 안전하게 보관될 수 있습니다.
+
+제4조 (개인정보 처리 위탁 및 클라우드 저장)
+서비스는 원활한 실시간 데이터 동기화 및 안정적인 운영을 위해 아래와 같이 클라우드 인프라를 이용합니다.
+- 수탁업체: Supabase Inc. (PostgreSQL 클라우드 데이터베이스 호스팅)
+- 위탁 업무 내용: 매장·직원·근태·약관 설정 데이터의 암호화 저장 및 실시간 동기화
+
+제5조 (정보주체의 권리·의무 및 행사 방법)
+이용자는 언제든지 본인 개인정보의 열람, 정정, 삭제, 처리정지를 요청할 수 있으며, 서비스 내 정보 수정 메뉴 또는 아래 개인정보 보호책임자 연락처를 통해 신청할 수 있습니다.
+
+제6조 (개인정보의 안전성 확보 조치)
+서비스는 HTTPS(TLS) 암호화 통신, 접근 권한 분리(사장님·알바생·총괄관리자), 서류 이미지 최적화 저장 등 기술적·관리적 보호 조치를 시행하고 있습니다.`;
+
+export function getDefaultPlatformConfig() {
+  return {
+    companyName: '알바체크 PRO',
+    ceoName: '[대표자명 입력]',
+    bizNumber: '[000-00-00000]',
+    address: '[사업장 주소 입력]',
+    supportContact: 'support@albacheckpro.kr',
+    effectiveDate: '2026-12-15',
+    termsTitle: '서비스 이용약관',
+    termsText: DEFAULT_TERMS_TEXT,
+    privacyTitle: '개인정보 처리방침',
+    privacyText: DEFAULT_PRIVACY_TEXT,
+    updatedAt: ''
+  };
+}
+
+export function normalizePlatformConfig(raw = null) {
+  const def = getDefaultPlatformConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  return {
+    companyName: String(raw.companyName || '').trim() || def.companyName,
+    ceoName: String(raw.ceoName || '').trim() || def.ceoName,
+    bizNumber: String(raw.bizNumber || '').trim() || def.bizNumber,
+    address: String(raw.address || '').trim() || def.address,
+    supportContact: String(raw.supportContact || '').trim() || def.supportContact,
+    effectiveDate: String(raw.effectiveDate || '').trim() || def.effectiveDate,
+    termsTitle: String(raw.termsTitle || '').trim() || def.termsTitle,
+    termsText: typeof raw.termsText === 'string' && raw.termsText.trim() ? raw.termsText : def.termsText,
+    privacyTitle: String(raw.privacyTitle || '').trim() || def.privacyTitle,
+    privacyText: typeof raw.privacyText === 'string' && raw.privacyText.trim() ? raw.privacyText : def.privacyText,
+    updatedAt: raw.updatedAt || ''
+  };
+}
+
+export function loadPlatformConfigLocal() {
+  try {
+    const raw = localStorage.getItem(PLATFORM_CONFIG_STORAGE_KEY);
+    if (raw) return normalizePlatformConfig(JSON.parse(raw));
+  } catch (e) {
+    console.warn('Platform config local load error:', e);
+  }
+  return getDefaultPlatformConfig();
+}
+
+export function savePlatformConfigLocal(cfg) {
+  const normalized = normalizePlatformConfig(cfg);
+  try {
+    localStorage.setItem(PLATFORM_CONFIG_STORAGE_KEY, JSON.stringify(normalized));
+  } catch (e) {
+    console.warn('Platform config local save error:', e);
+  }
+  return normalized;
+}
+
+/**
+ * 독립 약관 페이지(terms.html / privacy.html)용 클라우드 설정 단건 조회
+ */
+export async function fetchPlatformConfigFromCloud() {
+  const localCfg = loadPlatformConfigLocal();
+  const supabase = getSupabaseClient();
+  if (!supabase) return localCfg;
+  try {
+    const { data, error } = await supabase
+      .from('stores')
+      .select('store_gps')
+      .eq('id', PLATFORM_CONFIG_ID)
+      .maybeSingle();
+    if (error || !data || !data.store_gps) return localCfg;
+    return savePlatformConfigLocal(data.store_gps);
+  } catch (e) {
+    console.warn('Platform config cloud fetch error:', e);
+    return localCfg;
+  }
+}
+
 function generateSampleContractSvgUrl(name, wage, sched) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">
     <rect width="600" height="800" fill="#ffffff"/>
@@ -118,7 +251,7 @@ export function createInitialData() {
     activeShifts: {}
   };
 
-  return { activeStoreId: 'store-1', stores: [store1, store2] };
+  return { activeStoreId: 'store-1', stores: [store1, store2], platformConfig: loadPlatformConfigLocal() };
 }
 
 let syncDebounceTimer = null;
@@ -129,7 +262,14 @@ let activeRealtimeChannel = null;
  * 관계형 DB row들을 프론트엔드 rootData 구조로 변환
  */
 function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActiveStoreId) {
-  const stores = (storesRows || []).map(st => {
+  const configRow = (storesRows || []).find(st => st.id === PLATFORM_CONFIG_ID);
+  const platformConfig = configRow?.store_gps
+    ? savePlatformConfigLocal(configRow.store_gps)
+    : loadPlatformConfigLocal();
+
+  const stores = (storesRows || [])
+    .filter(st => st.id !== PLATFORM_CONFIG_ID)
+    .map(st => {
     const storeEmps = (empRows || [])
       .filter(e => e.store_id === st.id)
       .map(e => ({
@@ -207,7 +347,7 @@ function buildRootDataFromRows(storesRows, empRows, attRows, shiftRows, prevActi
     ? prevActiveStoreId
     : (stores[0]?.id || 'store-1');
 
-  return { activeStoreId, stores };
+  return { activeStoreId, stores, platformConfig };
 }
 
 /**
@@ -219,7 +359,9 @@ async function pushRootDataToSupabase(rootData) {
 
   const nowIso = new Date().toISOString();
 
-  const storePayload = rootData.stores.map(st => ({
+  const storePayload = rootData.stores
+    .filter(st => st.id !== PLATFORM_CONFIG_ID)
+    .map(st => ({
     id: st.id,
     invite_code: st.inviteCode,
     workplace_size: st.workplaceSize || 'under5',
@@ -229,6 +371,16 @@ async function pushRootDataToSupabase(rootData) {
     },
     updated_at: nowIso
   }));
+
+  // 플랫폼 공통 약관·개인정보 처리방침·사업자 정보 설정 행 함께 동기화
+  const normalizedCfg = savePlatformConfigLocal(rootData.platformConfig || loadPlatformConfigLocal());
+  storePayload.push({
+    id: PLATFORM_CONFIG_ID,
+    invite_code: PLATFORM_CONFIG_INVITE_CODE,
+    workplace_size: 'under5',
+    store_gps: normalizedCfg,
+    updated_at: nowIso
+  });
 
   const empPayload = [];
   const attPayload = [];
@@ -351,7 +503,12 @@ export const StorageService = {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed && parsed.stores && parsed.stores.length > 0) return parsed;
+        if (parsed && parsed.stores && parsed.stores.length > 0) {
+          parsed.stores = parsed.stores.filter(s => s.id !== PLATFORM_CONFIG_ID);
+          parsed.platformConfig = normalizePlatformConfig(parsed.platformConfig || loadPlatformConfigLocal());
+          savePlatformConfigLocal(parsed.platformConfig);
+          return parsed;
+        }
       }
     } catch (e) {
       console.warn('Storage load error:', e);
@@ -363,6 +520,9 @@ export const StorageService = {
 
   saveLocalOnly(data) {
     try {
+      if (data && data.platformConfig) {
+        data.platformConfig = savePlatformConfigLocal(data.platformConfig);
+      }
       localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
     } catch (e) {
       console.warn('localStorage save error:', e);
@@ -402,8 +562,9 @@ export const StorageService = {
     if (attsRes.error) throw attsRes.error;
     if (shiftsRes.error) throw shiftsRes.error;
 
+    const realStoreRows = (storesRes.data || []).filter(s => s.id !== PLATFORM_CONFIG_ID);
     // 최초 실행 시 DB가 비어 있으면 로컬 초기 샘플 데이터를 클라우드에 시딩
-    if (!storesRes.data || storesRes.data.length === 0) {
+    if (realStoreRows.length === 0) {
       const seedData = this.loadRootData();
       await pushRootDataToSupabase(seedData);
       return seedData;

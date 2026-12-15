@@ -10,6 +10,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
   <link rel="stylesheet" as="style" crossorigin href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
     tailwind.config = {
       theme: {
@@ -21,8 +22,6 @@
             brand: {
               50: '#eef2ff',
               100: '#e0e7ff',
-              200: '#c7d2fe',
-              500: '#6366f1',
               600: '#4f46e5',
               700: '#4338ca',
               800: '#3730a3',
@@ -35,249 +34,113 @@
   </script>
   <style>
     body { font-family: 'Pretendard', 'Noto Sans KR', sans-serif; }
-    html { scroll-behavior: smooth; }
   </style>
 </head>
 <body class="min-h-screen bg-slate-100 text-slate-900 flex flex-col">
 
-  <!-- 상단 네비게이션 -->
+  <!-- 상단 헤더 -->
   <header class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 shadow-sm">
     <div class="max-w-4xl mx-auto px-4 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-3">
-      <a href="./index.html" class="flex items-center gap-2.5 min-w-0">
-        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-brand-600 text-white flex items-center justify-center font-black text-sm shadow-sm shrink-0">
+      <a href="./index.html" class="flex items-center gap-2.5">
+        <div class="w-8 h-8 rounded-xl bg-brand-600 text-white flex items-center justify-center font-black text-sm shadow-sm">
           <i class="fa-solid fa-clock-rotate-left"></i>
         </div>
-        <div class="min-w-0">
-          <div class="font-black text-slate-900 text-sm sm:text-base tracking-tight">알바체크 PRO</div>
-          <div class="text-[10px] font-bold text-slate-500">개인정보 보호 및 처리 안내</div>
-        </div>
+        <span class="font-black text-slate-900 text-sm sm:text-base tracking-tight">알바체크 PRO</span>
       </a>
-      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <a href="./terms.html" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold transition-colors">이용약관</a>
-        <a href="./privacy.html" class="px-3 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-black shadow-sm">개인정보 처리방침</a>
-        <a href="./index.html" class="hidden sm:inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black transition-colors">
-          서비스로 돌아가기
-        </a>
+      <div class="flex items-center gap-2">
+        <a href="./terms.html" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">서비스 이용약관</a>
+        <a href="./index.html" class="px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-black">서비스로 돌아가기</a>
       </div>
     </div>
   </header>
 
-  <!-- 본문 -->
-  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-    <div class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-10 shadow-sm space-y-8">
-      <!-- 타이틀 -->
-      <div class="border-b border-slate-200 pb-6 space-y-2">
-        <span class="inline-block px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-black">개인정보 보호법 준수</span>
-        <h1 class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">개인정보 처리방침</h1>
-        <p class="text-xs sm:text-sm font-semibold text-slate-500">
-          시행일자: 2026년 12월 15일 · 최종 개정일: 2026년 12월 15일
-        </p>
-        <p class="text-xs sm:text-sm font-medium text-slate-600 leading-relaxed pt-1">
-          <strong>[상호명/운영자명 입력]</strong>(이하 "회사")은 「개인정보 보호법」 제30조 및 「위치정보의 보호 및 이용 등에 관한 법률」 등 관련 법령에 따라 <strong>알바체크 PRO</strong>(<code>https://albacheckpro.kr</code>) 이용자의 개인정보를 보호하고 이와 관련한 고충을 신속하고 원활하게 처리하기 위하여 다음과 같이 개인정보 처리방침을 수립·공개합니다.
-        </p>
+  <!-- 본문 영역 -->
+  <main class="flex-1 max-w-4xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-10">
+    <article class="bg-white rounded-3xl border border-slate-200 p-6 sm:p-10 shadow-sm space-y-6">
+      <div class="border-b border-slate-200 pb-5 space-y-2">
+        <span class="inline-block px-3 py-1 rounded-full bg-emerald-50 text-emerald-800 text-xs font-black">LEGAL · PRIVACY POLICY</span>
+        <h1 id="legal-doc-title" class="text-2xl sm:text-3xl font-black text-slate-900 tracking-tight">개인정보 처리방침</h1>
+        <p id="legal-effective-date" class="text-xs font-bold text-slate-500">시행일자: 2026-12-15</p>
       </div>
 
-      <!-- 제1조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제1조 (개인정보의 처리 목적)</h2>
-        <p class="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">회사는 다음의 목적을 위하여 개인정보를 처리합니다. 처리하고 있는 개인정보는 다음의 목적 이외의 용도로는 이용되지 않으며, 이용 목적이 변경되는 경우에는 「개인정보 보호법」 제18조에 따라 별도의 동의를 받는 등 필요한 조치를 이행합니다.</p>
-        <ol class="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li><strong>회원 가입 및 본인 인증:</strong> 카카오 간편 로그인(OAuth)을 통한 회원 식별, 사장님(사업주) 및 알바생(근로자) 권한 구분, 타인 계정 도용 방지, 소속 매장 연결</li>
-          <li><strong>근태·급여·서류 관리 서비스 제공:</strong> GPS 위치 기반 매장 반경 내 출퇴근 인증, 근무시간·주휴수당·4대보험·급여 계산, 법정 임금명세서 생성, 근로계약서·보건증 등 업종별 필수서류 보관</li>
-          <li><strong>유료 구독 및 고객 문의 처리:</strong> 구독 신청·플랜 변경 처리, 입금 확인 및 세금계산서/현금영수증 발행 지원, 공지사항 전달 및 민원·분쟁 대응</li>
-        </ol>
-      </section>
+      <div id="gps" class="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-950">
+        📍 GPS 위치정보는 매장 반경 내 출퇴근 가능 여부 판별 시에만 일시적으로 사용되며, 근무자 이동 경로는 추적하거나 저장하지 않습니다.
+      </div>
 
-      <!-- 제2조 -->
-      <section class="space-y-3">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제2조 (수집하는 개인정보의 항목 및 수집 방법)</h2>
-        <div class="overflow-x-auto rounded-2xl border border-slate-200">
-          <table class="w-full text-xs sm:text-sm text-left">
-            <thead class="bg-slate-50 text-slate-700 font-black border-b border-slate-200">
-              <tr>
-                <th class="py-3 px-4 w-36">구분</th>
-                <th class="py-3 px-4">수집 항목</th>
-                <th class="py-3 px-4 w-44">수집 방법</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 text-slate-700 font-medium">
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">카카오 간편 로그인<br/>(공통)</td>
-                <td class="py-3 px-4">카카오 고유 회원 식별자(UUID/Auth ID), 닉네임, (동의 시) 카카오계정 이메일, 프로필 이미지, (비즈앱 동의 시) 전화번호</td>
-                <td class="py-3 px-4">카카오 OAuth 로그인 연동</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">사장님(사업주) 회원</td>
-                <td class="py-3 px-4">대표자 성명, 휴대폰/매장 연락처, 상호명, 사업자등록번호, 사업장 주소, 업종, 사업장 GPS 좌표, (선택) 사업자등록증 이미지, 구독 신청 시 입금자명</td>
-                <td class="py-3 px-4">직접 입력 및 사업자등록증 OCR 촬영·첨부</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">알바생(근로자) 회원</td>
-                <td class="py-3 px-4">성명, 휴대폰 번호, 담당 업무, 입사일, 계약 근무시간, 시급, 세무유형, (선택) 급여 은행·계좌번호, 비상연락처, (선택) 근로계약서·보건증·신분증/통장 사본 이미지</td>
-                <td class="py-3 px-4">초대링크 가입 시 본인 입력 또는 사업주 등록</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">위치 및 서비스 기록</td>
-                <td class="py-3 px-4">출퇴근 체크 시점의 GPS 위도·경도(매장 반경 거리 계산용), 출퇴근 시각, 근태 정정 사유, 접속 로그</td>
-                <td class="py-3 px-4">출퇴근 버튼 클릭 및 서비스 이용 시 자동 수집</td>
-              </tr>
-            </tbody>
-          </table>
+      <div id="legal-doc-body" class="space-y-4 text-xs sm:text-sm text-slate-700 leading-relaxed font-medium"></div>
+
+      <div class="pt-5 border-t border-slate-200">
+        <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600 space-y-1">
+          <div class="font-black text-slate-800">개인정보 보호책임자 및 사업자 안내</div>
+          <div id="legal-biz-summary">상호: 알바체크 PRO · 대표: [대표자명 입력] · 사업자등록번호: [000-00-00000]</div>
+          <div id="legal-biz-address">주소: [사업장 주소 입력]</div>
+          <div id="legal-biz-contact">문의: support@albacheckpro.kr</div>
         </div>
-        <p class="text-[11px] sm:text-xs font-semibold text-slate-500">
-          ※ 신분증 사본 등 민감·고유식별정보가 포함된 서류를 첨부할 경우 사업주와 근로자는 주민등록번호 뒷자리 등 불필요한 정보를 마스킹(가림 처리)하여 보관할 것을 권장합니다.
-        </p>
-      </section>
-
-      <!-- 제3조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제3조 (개인정보의 처리 및 보유 기간)</h2>
-        <ol class="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li>회사는 법령에 따른 개인정보 보유·이용 기간 또는 정보주체로부터 개인정보를 수집 시 동의받은 보유·이용 기간 내에서 개인정보를 처리·보유합니다.</li>
-          <li><strong>회원 정보:</strong> 회원 탈퇴 시 지체 없이 파기합니다. (단, 사업주 매장에 소속된 퇴사 근로자의 근태·급여·근로계약 서류는 사업주의 법정 보존 의무 지원을 위해 사업주가 삭제하거나 매장 계정을 해지할 때까지 보관됩니다.)</li>
-          <li>관련 법령에 따라 보존할 필요가 있는 경우 회사는 아래 기간 동안 해당 정보를 보관합니다.
-            <ul class="list-disc pl-5 mt-1 space-y-1">
-              <li>계약 또는 청약철회, 대금결제 및 재화 등의 공급에 관한 기록: <strong>5년</strong> (전자상거래 등에서의 소비자보호에 관한 법률)</li>
-              <li>소비자의 불만 또는 분쟁처리에 관한 기록: <strong>3년</strong> (전자상거래 등에서의 소비자보호에 관한 법률)</li>
-              <li>근로자 명부 및 근로계약·임금에 관한 중요 서류: <strong>3년</strong> (근로기준법 제42조)</li>
-              <li>서비스 방문·접속 로그 기록: <strong>3개월</strong> (통신비밀보호법)</li>
-            </ul>
-          </li>
-        </ol>
-      </section>
-
-      <!-- 제4조 (GPS 위치정보) -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제4조 (GPS 위치정보의 수집·이용 및 보호)</h2>
-        <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5 text-xs sm:text-sm font-semibold text-emerald-950 leading-relaxed">
-          <p>1. 회사는 근로자 회원이 <strong>[출근완료] 또는 [퇴근확인] 기능을 실행하는 시점에만</strong> 단말기의 현재 위치(위도·경도)를 일시적으로 조회하여 소속 매장 허용 반경 이내인지 거리를 계산합니다.</p>
-          <p>2. 회사는 근로자의 평상시 이동 경로를 백그라운드에서 실시간 추적하거나 별도로 위치 이력을 저장하지 않습니다.</p>
-          <p>3. 이용자는 단말기 또는 브라우저의 위치 권한 설정을 통해 언제든지 위치정보 제공을 거부할 수 있습니다. (단, 거부 시 GPS 출퇴근 체크 기능이 제한될 수 있으며, 누락 정정 요청 기능을 이용할 수 있습니다.)</p>
-        </div>
-      </section>
-
-      <!-- 제5조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제5조 (개인정보의 제3자 제공)</h2>
-        <ol class="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li>회사는 정보주체의 동의, 법률의 특별한 규정 등 「개인정보 보호법」 제17조 및 제18조에 해당하는 경우를 제외하고는 개인정보를 제3자에게 제공하지 않습니다.</li>
-          <li><strong>소속 매장 사업주에 대한 제공:</strong> 근로자 회원이 특정 매장의 초대링크 또는 초대코드를 통해 해당 매장에 합류하는 경우, 근태 관리 및 급여 지급 목적 달성을 위해 근로자의 성명, 연락처, 출퇴근 기록, 급여 계좌, 제출 서류가 <strong>해당 소속 매장의 사업주 회원에게만</strong> 공유됩니다. (타 매장 및 제3자에게는 비공개 처리됩니다.)</li>
-        </ol>
-      </section>
-
-      <!-- 제6조 (클라우드 위탁 및 국외 이전) -->
-      <section class="space-y-3">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제6조 (개인정보 처리의 위탁 및 국외 이전)</h2>
-        <p class="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">회사는 원활하고 안정적인 클라우드 서비스 제공을 위해 아래와 같이 개인정보 처리 업무를 외부 전문업체에 위탁(클라우드 인프라 보관 포함)하고 있습니다.</p>
-        <div class="overflow-x-auto rounded-2xl border border-slate-200">
-          <table class="w-full text-xs sm:text-sm text-left">
-            <thead class="bg-slate-50 text-slate-700 font-black border-b border-slate-200">
-              <tr>
-                <th class="py-3 px-4">수탁업체 (이전받는 자)</th>
-                <th class="py-3 px-4">위탁 업무 및 이전 목적</th>
-                <th class="py-3 px-4">보관 국가 / 보유 기간</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 text-slate-700 font-medium">
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">Supabase Inc.</td>
-                <td class="py-3 px-4">회원 인증(OAuth 세션 관리), 매장·직원·근태·서류 데이터베이스 호스팅 및 실시간 동기화</td>
-                <td class="py-3 px-4">AWS 리전(한국/싱가포르/미국 등)<br/>회원 탈퇴 또는 위탁 계약 종료 시까지</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">GitHub, Inc.</td>
-                <td class="py-3 px-4">웹 프론트엔드 정적 파일 호스팅 및 HTTPS 전송 인프라 제공</td>
-                <td class="py-3 px-4">미국(글로벌 CDN)<br/>서비스 제공 기간 동안</td>
-              </tr>
-              <tr>
-                <td class="py-3 px-4 font-black text-slate-900">주식회사 카카오</td>
-                <td class="py-3 px-4">카카오 간편 로그인(OAuth) 본인 인증 처리</td>
-                <td class="py-3 px-4">대한민국<br/>인증 완료 및 연동 해제 시까지</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p class="text-[11px] sm:text-xs font-semibold text-slate-500">
-          ※ 이용자는 국외 이전을 거부할 권리가 있으며, 개인정보 보호책임자에게 이메일로 연락하여 회원 탈퇴 및 이전 거부를 요청할 수 있습니다. (단, 클라우드 인프라 특성상 거부 시 서비스 이용이 제한됩니다.)
-        </p>
-      </section>
-
-      <!-- 제7조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제7조 (개인정보의 파기 절차 및 방법)</h2>
-        <ol class="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li>회사는 개인정보 보유 기간의 경과, 처리 목적 달성 등 개인정보가 불필요하게 되었을 때에는 지체 없이 해당 개인정보를 파기합니다.</li>
-          <li>전자적 파일 형태로 기록·저장된 개인정보는 기록을 재생할 수 없는 기술적 방법(데이터베이스 영구 삭제 등)을 사용하여 파기하며, 종이 문서로 출력된 경우에는 분쇄기로 분쇄하거나 소각하여 파기합니다.</li>
-        </ol>
-      </section>
-
-      <!-- 제8조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제8조 (정보주체의 권리·의무 및 행사방법)</h2>
-        <ol class="list-decimal pl-5 space-y-1.5 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li>정보주체는 회사에 대해 언제든지 개인정보 열람·정정·삭제·처리정지 요구 등의 권리를 행사할 수 있습니다.</li>
-          <li>권리 행사는 서비스 내 정보 수정 기능을 이용하거나, 아래 개인정보 보호책임자에게 이메일로 요청하실 수 있으며 회사는 지체 없이 조치하겠습니다.</li>
-          <li>카카오 계정과의 연결을 해제하고자 하는 경우, 카카오톡 앱 내 <strong>[설정 → 카카오계정 → 연결된 서비스 관리]</strong>에서 언제든지 연동을 철회할 수 있습니다.</li>
-        </ol>
-      </section>
-
-      <!-- 제9조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제9조 (개인정보의 안전성 확보 조치)</h2>
-        <ul class="list-disc pl-5 space-y-1 text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          <li><strong>암호화 전송(HTTPS/TLS):</strong> 이용자의 브라우저와 서버 간 송수신되는 모든 개인정보 및 인증 토큰은 SSL/TLS 암호화 프로토콜을 통해 안전하게 전송됩니다.</li>
-          <li><strong>계정 고유 식별자 바인딩 및 접근 통제:</strong> 카카오 OAuth 고유 ID를 매장 및 직원 계정에 바인딩하여 타인의 연락처 도용 및 타 매장 데이터 접근을 차단합니다.</li>
-          <li><strong>최소 수집 및 관리적 보호:</strong> 개인정보 취급 권한을 최소한의 운영 인원으로 제한하고 정기적인 보안 점검을 수행합니다.</li>
-        </ul>
-      </section>
-
-      <!-- 제10조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제10조 (쿠키 및 브라우저 저장소(localStorage)의 운영 및 거부)</h2>
-        <p class="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          회사는 로그인 세션 유지, 선택한 매장 상태 기억, 빠른 화면 로딩을 위해 브라우저의 쿠키(Cookie) 및 로컬스토리지(localStorage)를 사용합니다. 이용자는 웹 브라우저의 설정 메뉴에서 쿠키 및 사이트 데이터 저장을 차단하거나 삭제할 수 있습니다. 단, 저장을 거부할 경우 자동 로그인 등 일부 편의 기능이 제한될 수 있습니다.
-        </p>
-      </section>
-
-      <!-- 제11조 -->
-      <section class="space-y-3">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제11조 (개인정보 보호책임자 및 권익침해 구제방법)</h2>
-        <div class="p-4 sm:p-5 rounded-2xl bg-indigo-50/70 border border-indigo-200 text-xs sm:text-sm font-bold text-slate-700 space-y-1">
-          <div class="text-brand-900 font-black mb-1">🛡️ 개인정보 보호책임자 및 고충처리 담당자</div>
-          <div>• 성명 / 직책: <strong>[차창현]</strong> / 개인정보 보호책임자</div>
-          <div>• 이메일: <strong>[silver3650@gmail.com]</strong></div>
-          <div>• 연락처: <strong>[1833-6365]</strong></div>
-        </div>
-        <p class="text-xs font-medium text-slate-600 leading-relaxed">
-          개인정보 침해에 대한 신고나 상담이 필요하신 경우 아래 기관에 문의하실 수 있습니다.
-        </p>
-        <ul class="list-disc pl-5 space-y-1 text-xs font-medium text-slate-600">
-          <li>개인정보침해신고센터 (한국인터넷진흥원): (국번없이) 118 / <code>privacy.kisa.or.kr</code></li>
-          <li>개인정보 분쟁조정위원회: 1833-6972 / <code>www.kopico.go.kr</code></li>
-          <li>대검찰청 사이버수사과: (국번없이) 1301 / <code>www.spo.go.kr</code></li>
-          <li>경찰청 사이버수사국: (국번없이) 182 / <code>ecrm.police.go.kr</code></li>
-        </ul>
-      </section>
-
-      <!-- 제12조 -->
-      <section class="space-y-2.5">
-        <h2 class="text-base sm:text-lg font-black text-slate-900">제12조 (개인정보 처리방침의 변경)</h2>
-        <p class="text-xs sm:text-sm font-medium text-slate-700 leading-relaxed">
-          이 개인정보 처리방침은 2026년 12월 15일부터 적용됩니다. 법령·정책 또는 보안 기술의 변경에 따라 내용의 추가·삭제 및 수정이 있을 시에는 변경사항 시행 최소 7일 전에 서비스 내 공지사항 또는 본 페이지를 통해 고지할 것입니다.
-        </p>
-      </section>
-    </div>
+      </div>
+    </article>
   </main>
 
-  <footer class="py-6 text-center text-xs font-bold text-slate-400">
-    <div class="flex items-center justify-center gap-3 mb-1.5">
+  <!-- 공통 푸터 -->
+  <footer class="py-6 px-4 border-t border-slate-200 bg-white/60 text-center text-xs font-bold text-slate-400 space-y-1.5">
+    <div class="flex items-center justify-center gap-3">
       <a href="./terms.html" class="hover:text-brand-700 underline underline-offset-2">서비스 이용약관</a>
-      <span>|</span>
+      <span class="text-slate-300">|</span>
       <a href="./privacy.html" class="text-slate-700 font-black underline underline-offset-2">개인정보 처리방침</a>
-      <span>|</span>
+      <span class="text-slate-300">|</span>
       <a href="./index.html" class="hover:text-brand-700 underline underline-offset-2">알바체크 PRO 홈</a>
     </div>
-    <div>© 2026 알바체크 PRO. All rights reserved.</div>
+    <div class="text-[11px] font-semibold text-slate-500 leading-relaxed space-y-0.5">
+      <div id="footer-company-line">상호: 알바체크 PRO · 대표: [대표자명 입력] · 사업자등록번호: [000-00-00000]</div>
+      <div id="footer-address-line">주소: [사업장 주소 입력]</div>
+    </div>
+    <div class="text-[11px] font-bold text-slate-400">Copyright © 2026 알바체크 PRO (albacheckpro.kr). All rights reserved.</div>
   </footer>
+
+  <script type="module">
+    import { loadPlatformConfigLocal, fetchPlatformConfigFromCloud } from './js/services/storage.js';
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+    }
+
+    function renderFormattedLegalText(text) {
+      const blocks = String(text || '').replace(/\r\n/g, '\n').split(/\n{2,}/);
+      return blocks.map(block => {
+        const lines = block.split('\n');
+        const firstLine = (lines[0] || '').trim();
+        const isHeading = /^(제\s*\d+\s*조|부\s*칙|■|##)/.test(firstLine);
+        if (isHeading) {
+          const rest = lines.slice(1).join('\n').trim();
+          return `
+            <section class="pt-3 border-t border-slate-100 first:border-t-0 first:pt-0 space-y-2">
+              <h2 class="text-base sm:text-lg font-black text-slate-900">${escapeHtml(firstLine.replace(/^##\s*/, ''))}</h2>
+              ${rest ? `<div class="whitespace-pre-line text-xs sm:text-sm text-slate-700 leading-relaxed">${escapeHtml(rest)}</div>` : ''}
+            </section>
+          `;
+        }
+        return `<div class="whitespace-pre-line text-xs sm:text-sm text-slate-700 leading-relaxed">${escapeHtml(block)}</div>`;
+      }).join('');
+    }
+
+    function renderPage(cfg) {
+      document.getElementById('legal-doc-title').textContent = cfg.privacyTitle || '개인정보 처리방침';
+      document.getElementById('legal-effective-date').textContent = `시행일자: ${cfg.effectiveDate || '2026-12-15'}`;
+      document.getElementById('legal-doc-body').innerHTML = renderFormattedLegalText(cfg.privacyText);
+
+      const companyLine = `상호: ${cfg.companyName} · 대표: ${cfg.ceoName} · 사업자등록번호: ${cfg.bizNumber}`;
+      const addrLine = `주소: ${cfg.address}`;
+      document.getElementById('legal-biz-summary').textContent = companyLine;
+      document.getElementById('legal-biz-address').textContent = addrLine;
+      document.getElementById('legal-biz-contact').textContent = `문의: ${cfg.supportContact}`;
+      document.getElementById('footer-company-line').textContent = companyLine;
+      document.getElementById('footer-address-line').textContent = addrLine;
+    }
+
+    renderPage(loadPlatformConfigLocal());
+    fetchPlatformConfigFromCloud().then(renderPage);
+  </script>
 </body>
 </html>

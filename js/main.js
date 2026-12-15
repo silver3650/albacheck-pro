@@ -60,6 +60,7 @@ import {
 } from './ui/guide.js';
 import { isAdminAuthenticated, returnToAdminFromInspect } from './ui/admin.js';
 import {
+  applyPlatformFooterInfo,
   startKakaoOAuthLogin,
   switchKakaoAccount,
   resolveKakaoAuthSession,
@@ -198,7 +199,6 @@ function switchMode(mode) {
   if (roleIconEl) roleIconEl.textContent = isBossAccount ? '👔' : '🙋‍♂️';
   if (userBadgeEl) userBadgeEl.textContent = isBossAccount ? '사장님 계정' : `${authEmp ? authEmp.name : '알바생'}님`;
 
-  // 알바생 로그인 시 우측 상단 계정전환(⇄) 버튼 완전 숨김 (로그아웃 버튼만 유지)
   const authGateBtn = document.getElementById('btn-header-auth-gate');
   if (authGateBtn) {
     authGateBtn.classList.toggle('hidden', !isBossAccount);
@@ -416,7 +416,6 @@ function renderBlockedWorkerScreen() {
 function renderAll() {
   if (!state.appData) return;
 
-  // 사장님 매장 전환 드롭다운: 본인이 실제 운영하는 매장만 표시
   let bossVisibleStores = state.appData ? [state.appData] : [];
   if (state.uiState.isAdminInspect) {
     bossVisibleStores = state.rootData.stores || [];
@@ -433,7 +432,6 @@ function renderAll() {
     }
   });
 
-  // 2개 이상 매장에서 근무하는 알바생 전용 내 근무 매장 전환 드롭다운
   const multiWrap = document.getElementById('worker-multi-store-wrap');
   const multiSel = document.getElementById('worker-multi-store-select');
   if (multiWrap && multiSel) {
@@ -518,7 +516,7 @@ function renderAll() {
 Object.assign(window, {
   formatPhoneInput,
 
-  // 실제 카카오 OAuth 로그인 · 온보딩 · 다중 근무지
+  // 이름·전화번호 회원가입 · 로그인 · 다중 근무지
   startKakaoOAuthLogin,
   switchKakaoAccount,
   openOnboardingPage,
@@ -566,7 +564,7 @@ Object.assign(window, {
   submitBossSignupAndCreateStore: (e) => submitBossSignupAndCreateStore(e, switchMode),
   returnToAdminFromInspect,
 
-  // 알바생 카카오 간편 로그인 · 초대 합류 · 공유 · 내 매장 정보
+  // 알바생 회원가입 · 초대 합류 · 공유 · 내 매장 정보
   openInviteSignupModal,
   closeInviteSignupModal,
   backToWorkerKakaoAuth,
@@ -709,8 +707,7 @@ function applyInviteLinkEntryFromUrl() {
       if (emp) {
         state.uiState.workerProfile = {
           name: saved.name || emp.name,
-          phone: saved.phone || emp.phone || '',
-          authUserId: saved.authUserId || getCurrentKakaoUser()?.id || null
+          phone: saved.phone || emp.phone || ''
         };
         state.uiState.authRole = 'worker';
         state.uiState.authStoreId = matchedStore.id;
@@ -723,8 +720,9 @@ function applyInviteLinkEntryFromUrl() {
       }
     }
 
+    // 초대링크로 접속한 경우 이름·전화번호 회원가입 및 근무 매장 선택 모달 즉시 오픈
     state.uiState.authRole = 'guest';
-    openInviteSignupModal(inviteCode, { skipAutoOAuth: true });
+    openInviteSignupModal(inviteCode);
     return true;
   } catch (e) {
     console.warn('Invite link entry error:', e);
@@ -742,8 +740,7 @@ function restoreSavedWorkerSessionIfAny() {
 
     state.uiState.workerProfile = {
       name: saved.name || emp.name,
-      phone: saved.phone || emp.phone || '',
-      authUserId: saved.authUserId || getCurrentKakaoUser()?.id || null
+      phone: saved.phone || emp.phone || ''
     };
     state.uiState.authRole = 'worker';
     state.uiState.authStoreId = targetStore.id;
@@ -763,13 +760,9 @@ function restoreSavedBossSessionIfAny() {
     const savedBoss = getSavedBossSession();
     if (!savedBoss) return false;
 
-    const mergedBoss = {
-      ...savedBoss,
-      authUserId: savedBoss.authUserId || getCurrentKakaoUser()?.id || null
-    };
-    state.uiState.bossProfile = mergedBoss;
+    state.uiState.bossProfile = savedBoss;
 
-    const owned = getBossOwnedStores(mergedBoss.ownerName, mergedBoss.phone, mergedBoss.authUserId);
+    const owned = getBossOwnedStores(savedBoss.ownerName, savedBoss.phone);
     if (owned.length === 0) return false;
 
     if (!owned.some(s => s.id === state.rootData.activeStoreId)) {
@@ -786,19 +779,28 @@ function restoreSavedBossSessionIfAny() {
 }
 
 // =========================================================================
-// 앱 부트스트랩 초기화 (카카오 OAuth 콜백 & Supabase 실시간 동기화)
+// 앱 부트스트랩 초기화
 // =========================================================================
 
 async function initApp() {
   try {
+    const bootParams = new URLSearchParams(window.location.search);
+    if (bootParams.get('mode') === 'signup') {
+      const storeCode = bootParams.get('store');
+      window.location.replace(storeCode ? `./signup.html?role=worker&store=${encodeURIComponent(storeCode)}` : './signup.html');
+      return;
+    }
+
     loadData();
+    applyPlatformFooterInfo(state.rootData?.platformConfig);
 
     const onRealtimeUpdated = () => {
+      applyPlatformFooterInfo(state.rootData?.platformConfig);
       if (applyAdminInspectFromUrl()) return;
       const inviteCode = getInviteCodeFromUrl();
-      if (inviteCode) {
+      if (inviteCode && state.uiState.authRole === 'guest') {
         const matched = findStoreByInviteCode(inviteCode);
-        if (matched && state.uiState.authRole === 'guest') {
+        if (matched) {
           const bannerName = document.getElementById('inv-url-store-name');
           if (bannerName) bannerName.textContent = matched.storeGps?.name || matched.id;
         }
@@ -809,18 +811,12 @@ async function initApp() {
       }
     };
 
-    // 1. Supabase Kakao OAuth 상태 변경 리스너 등록
-    subscribeKakaoAuthChanges(async () => {
-      await initCloudSync(onRealtimeUpdated);
-      handlePostKakaoOAuthReturn(switchMode);
-    });
+    subscribeKakaoAuthChanges();
 
-    // 2. 현재 URL의 OAuth 콜백 및 기존 카카오 세션 확인
-    const oauthResult = await resolveKakaoAuthSession();
-
-    // 3. 카카오 로그인 직후 복귀한 경우 Supabase 최신 DB를 먼저 불러온 뒤 매장·직원 매칭
+    const authCheck = await resolveKakaoAuthSession();
     let cloudSyncedInBoot = false;
-    if (oauthResult.isOAuthCallback || oauthResult.hasPendingIntent) {
+
+    if (authCheck.hasPendingIntent) {
       await initCloudSync(onRealtimeUpdated);
       cloudSyncedInBoot = true;
       const handled = handlePostKakaoOAuthReturn(switchMode);
@@ -831,7 +827,6 @@ async function initApp() {
       }
     }
 
-    // 4. 일반 진입 라우팅 (관리자 점검 -> 초대링크 -> 저장된 알바/사장님 세션 -> 온보딩)
     const enteredInspect = applyAdminInspectFromUrl();
     const enteredInvite = !enteredInspect && applyInviteLinkEntryFromUrl();
     const restoredWorker = !enteredInspect && !enteredInvite && restoreSavedWorkerSessionIfAny();
@@ -845,7 +840,6 @@ async function initApp() {
     if (state.liveTimerInterval) clearInterval(state.liveTimerInterval);
     state.liveTimerInterval = setInterval(updateLiveTimerTick, 1000);
 
-    // 5. 아직 클라우드 동기화를 수행하지 않았다면 비동기 실행 및 Realtime 구독
     if (!cloudSyncedInBoot) {
       initCloudSync(onRealtimeUpdated);
     }
