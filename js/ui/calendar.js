@@ -15,6 +15,14 @@ function isBossMode() {
   return state.uiState.authRole === 'boss' && state.uiState.mode === 'boss';
 }
 
+function getStoreGraceOptions() {
+  const g = state.appData?.storeGps || {};
+  return {
+    earlyGraceMin: g.earlyGraceMin ?? 15,
+    lateGraceMin: g.lateGraceMin ?? 15
+  };
+}
+
 export function changeCalendarMonth(delta) {
   state.uiState.calMonth += delta;
   if (state.uiState.calMonth > 12) { state.uiState.calMonth = 1; state.uiState.calYear++; }
@@ -244,11 +252,15 @@ export function updateCifPreview() {
   const s = document.getElementById('cif-start').value;
   const e = document.getElementById('cif-end').value;
   const brk = Number(document.getElementById('cif-break').value) || 0;
-  const cap = computeCappedSchedule(s, e, emp.scheduledStart, emp.scheduledEnd);
+  const grace = getStoreGraceOptions();
+  const cap = computeCappedSchedule(s, e, emp.scheduledStart, emp.scheduledEnd, grace);
   const effStart = isBossMode() ? s : cap.approvedStart;
   const effEnd = isBossMode() ? e : cap.approvedEnd;
   const net = Math.max(0, calcStayHours(effStart, effEnd) - brk / 60);
-  prevEl.innerHTML = `<div>적용: <strong>${effStart}~${effEnd}</strong> (휴게 ${brk}분 → 실근로 <strong class="text-brand-700">${net.toFixed(1)}h</strong>)</div>`;
+  const graceNote = !isBossMode() && cap.approvalStatus === 'normal' && (cap.rawEarlyMin > 0 || cap.rawLateMin > 0)
+    ? ` <span class="text-emerald-700">(유예시간 내 계약시간 자동인정)</span>`
+    : '';
+  prevEl.innerHTML = `<div>적용: <strong>${effStart}~${effEnd}</strong> (휴게 ${brk}분 → 실근로 <strong class="text-brand-700">${net.toFixed(1)}h</strong>)${graceNote}</div>`;
 }
 
 export function handleCalendarInlineSubmit(e, renderAll) {
@@ -264,12 +276,26 @@ export function handleCalendarInlineSubmit(e, renderAll) {
   const brk = Number(document.getElementById('cif-break').value) || 0;
   const absent = document.getElementById('cif-absent').checked;
   const memo = document.getElementById('cif-memo').value.trim();
+  const grace = getStoreGraceOptions();
 
-  const rec = makeAtt(editId ? Number(editId) : Date.now(), emp.id, state.uiState.calSelectedDate, s, endTime, emp.scheduledStart, emp.scheduledEnd, 'MANUAL', memo, absent);
+  const rec = makeAtt(
+    editId ? Number(editId) : Date.now(),
+    emp.id,
+    state.uiState.calSelectedDate,
+    s,
+    endTime,
+    emp.scheduledStart,
+    emp.scheduledEnd,
+    'MANUAL',
+    memo,
+    absent,
+    grace
+  );
   if (!absent) {
     rec.breakMin = brk;
     if (isBoss) {
-      rec.approvedStart = s; rec.approvedEnd = endTime;
+      rec.approvedStart = s;
+      rec.approvedEnd = endTime;
       rec.approvalStatus = (rec.earlyMin > 0 || rec.lateMin > 0) ? 'approved_full' : 'normal';
     }
   }

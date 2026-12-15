@@ -78,7 +78,7 @@
         </div>
 
         <div id="ob-feature-list" class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-600 space-y-1">
-          <div>✅ GPS 반경 내 출퇴근 & 미협의 조기출근 자동 제한</div>
+          <div>✅ GPS 반경 내 출퇴근 & 허용시간 내 계약시간 자동 인정</div>
           <div>✅ 주 15시간 주휴수당·4대보험·임금명세서 원클릭</div>
           <div>✅ 업종별 필수서류(근로계약서·보건증) 자동 압축보관</div>
         </div>
@@ -344,7 +344,7 @@
     <!-- 사장님 승인 대기 알림 배너 -->
     <div id="boss-pending-banner" class="hidden bg-amber-500 text-slate-950 px-3 sm:px-6 py-1.5">
       <div class="max-w-7xl mx-auto flex items-center justify-between gap-2 text-xs font-black">
-        <span>⏳ 계약시간 외 조기출근·연장근무·누락 정정 승인 대기 <strong id="boss-pending-count-text" class="underline">0건</strong></span>
+        <span>⏳ 허용시간 초과 조기출근·연장근무·누락 정정 승인 대기 <strong id="boss-pending-count-text" class="underline">0건</strong></span>
         <button type="button" onclick="scrollToApprovalSection()" class="px-2.5 py-1 rounded-lg bg-slate-950 text-amber-300 text-[11px] font-black shrink-0">확인 →</button>
       </div>
     </div>
@@ -497,7 +497,7 @@
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-slate-500">
-          <span>💡 미협의 조기출근·연장은 사장님 승인 전까지 계약시간으로 자동 제한됩니다.</span>
+          <span id="gps-grace-hint">💡 출근 15분 전 ~ 퇴근 15분 후 체크 시 계약시간으로 자동 인정됩니다.</span>
           <div class="flex flex-wrap gap-1.5">
             <button type="button" onclick="openWorkerCorrectionModal()" class="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-brand-800 border border-indigo-200 font-black">✍️ 출퇴근 누락 정정 요청</button>
             <button type="button" onclick="handleSimulate4hClockOut()" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold">테스트: 4h 정상퇴근</button>
@@ -578,7 +578,7 @@
           <!-- 조기출근·연장근무·누락 정정 사장님 승인 대기함 -->
           <div id="boss-approval-section" class="bg-white rounded-3xl border border-slate-200 p-5 shadow-sm space-y-3">
             <div class="flex items-center justify-between">
-              <h2 class="text-base sm:text-lg font-black text-slate-900">⏳ 조기출근 · 연장근무 · 누락 정정 승인 대기함</h2>
+              <h2 class="text-base sm:text-lg font-black text-slate-900">⏳ 허용시간 초과 조기출근 · 연장근무 · 누락 정정 승인 대기함</h2>
               <span id="approval-section-count" class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 text-xs font-black">0건 대기</span>
             </div>
             <div id="boss-approval-list" class="space-y-3"></div>
@@ -697,7 +697,7 @@
               <button type="button" onclick="changeCalendarMonth(1)" class="w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 font-black text-slate-700">▶</button>
               <button type="button" id="btn-cal-today" onclick="goCalendarToday()" class="px-3 py-1.5 rounded-xl bg-brand-50 text-brand-700 text-xs font-black border border-brand-200">오늘</button>
             </div>
-            <button type="button" id="btn-cal-store-gps" onclick="openStoreInfoModal(false)" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black">📍 매장 GPS 설정</button>
+            <button type="button" id="btn-cal-store-gps" onclick="openStoreInfoModal(false)" class="px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-black">📍 매장 GPS · 허용시간 설정</button>
           </div>
 
           <div id="cal-boss-filter" class="flex flex-wrap gap-1.5 pt-1">
@@ -1359,6 +1359,38 @@
         <div class="p-3.5 rounded-2xl bg-indigo-50 border-2 border-indigo-200 flex items-center justify-between">
           <span class="text-xs font-black text-indigo-950">고유 매장 초대코드</span>
           <span id="sg-invite-code-badge" class="px-2.5 py-0.5 rounded-lg bg-brand-600 text-white text-xs font-black tracking-wider">CARE-7291</span>
+        </div>
+
+        <!-- 출퇴근 계약시간 자동인정 허용(유예) 시간 설정 -->
+        <div class="p-3.5 rounded-2xl bg-sky-50/80 border-2 border-sky-200 space-y-2.5">
+          <div>
+            <div class="text-xs font-black text-sky-950">⏱️ 출퇴근 계약시간 자동 인정 허용시간 (유예 설정)</div>
+            <p class="text-[11px] font-semibold text-sky-800 mt-0.5 leading-snug">
+              설정된 허용시간 안에 출퇴근을 누르면 <strong>승인 요청 없이 계약시간 그대로 자동 인정</strong>됩니다.
+            </p>
+          </div>
+          <div class="grid grid-cols-2 gap-2.5">
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">출근 시간 전 허용</label>
+              <select id="sg-early-grace" class="w-full px-3 py-1.5 text-xs font-black border-2 border-slate-300 rounded-xl bg-white text-slate-900">
+                <option value="0">0분 (1분이라도 일찍 오면 승인요청)</option>
+                <option value="10">10분 전부터 계약시간 인정</option>
+                <option value="15" selected>15분 전부터 계약시간 인정 (권장)</option>
+                <option value="20">20분 전부터 계약시간 인정</option>
+                <option value="30">30분 전부터 계약시간 인정</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-extrabold text-slate-700 mb-1">퇴근 시간 후 허용</label>
+              <select id="sg-late-grace" class="w-full px-3 py-1.5 text-xs font-black border-2 border-slate-300 rounded-xl bg-white text-slate-900">
+                <option value="0">0분 (1분이라도 늦게 가면 승인요청)</option>
+                <option value="10">10분 후까지 계약시간 인정</option>
+                <option value="15" selected>15분 후까지 계약시간 인정 (권장)</option>
+                <option value="20">20분 후까지 계약시간 인정</option>
+                <option value="30">30분 후까지 계약시간 인정</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         <div class="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">

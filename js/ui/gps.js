@@ -11,6 +11,14 @@ import {
 } from '../utils/helpers.js';
 import { makeAtt } from '../utils/laborEngine.js';
 
+function getStoreGraceOptions() {
+  const g = state.appData?.storeGps || {};
+  return {
+    earlyGraceMin: g.earlyGraceMin ?? 15,
+    lateGraceMin: g.lateGraceMin ?? 15
+  };
+}
+
 export function setGpsSimMode(mode) {
   state.uiState.gpsSimMode = mode;
   ['real', 'inside', 'outside'].forEach(m => {
@@ -57,6 +65,12 @@ export function renderGpsWidget() {
   document.getElementById('gps-store-title').textContent = state.appData.storeGps.name;
   document.getElementById('gps-scheduled-badge').textContent = `오늘 계약: ${emp.scheduledStart} ~ ${emp.scheduledEnd}`;
 
+  const grace = getStoreGraceOptions();
+  const hintEl = document.getElementById('gps-grace-hint');
+  if (hintEl) {
+    hintEl.textContent = `💡 출근 ${grace.earlyGraceMin}분 전 ~ 퇴근 ${grace.lateGraceMin}분 후 체크 시 계약시간으로 자동 인정됩니다.`;
+  }
+
   const dist = getEffectiveGpsDistance();
   const radius = state.appData.storeGps.radius || 100;
   const isInside = dist !== null && dist <= radius;
@@ -81,19 +95,30 @@ export function renderGpsWidget() {
   const nowTimeSecStr = getCurrentTimeWithSecStr(now);
   const nowKoLabel = formatKoreanDateTimeLabel(todayStr, nowTimeSecStr);
 
+  const clockBadge = document.getElementById('gps-live-clock-badge');
+  if (clockBadge) {
+    clockBadge.textContent = `🕒 현재 ${nowKoLabel}`;
+  }
+
   const active = state.appData.activeShifts[emp.id];
   const btnIn = document.getElementById('btn-gps-clockin');
   const btnOut = document.getElementById('btn-gps-clockout');
 
   if (active) {
-    const startDate = active.date || todayStr;
-    const startKoLabel = formatKoreanDateTimeLabel(startDate, active.startTimeSecStr || active.startTimeStr);
-    document.getElementById('gps-shift-status-text').innerHTML = `<span class="text-emerald-400">🟢 실시간 근무 중</span> <span class="text-slate-300 text-[11px] tabular-nums">· 현재 ${nowKoLabel}</span>`;
+    const startObj = active.startTimestamp ? new Date(Number(active.startTimestamp)) : null;
+    const startDate = (startObj && !Number.isNaN(startObj.getTime()))
+      ? getTodayLocalStr(startObj)
+      : (active.date || todayStr);
+    const startSec = (startObj && !Number.isNaN(startObj.getTime()))
+      ? getCurrentTimeWithSecStr(startObj)
+      : (active.startTimeSecStr || active.startTimeStr);
+    const startKoLabel = formatKoreanDateTimeLabel(startDate, startSec);
+    document.getElementById('gps-shift-status-text').innerHTML = `<span class="text-emerald-400">🟢 실시간 근무 중</span> <span class="text-slate-300 text-xs tabular-nums">· ${nowKoLabel}</span>`;
     document.getElementById('gps-shift-start-label').textContent = `출근 일시: ${startKoLabel}`;
     btnIn.disabled = true; btnOut.disabled = !isInside;
   } else {
-    document.getElementById('gps-shift-status-text').innerHTML = `현재 상태: 출근 전 <span class="text-amber-300 text-[11px] tabular-nums">· 현재 ${nowKoLabel}</span>`;
-    document.getElementById('gps-shift-start-label').textContent = `오늘 날짜: ${formatKoreanDateLabel(todayStr)} (출근 전)`;
+    document.getElementById('gps-shift-status-text').innerHTML = `현재 상태: 출근 전 <span class="text-amber-300 text-xs font-black tabular-nums">· ${nowKoLabel}</span>`;
+    document.getElementById('gps-shift-start-label').textContent = `오늘 기준: ${formatKoreanDateLabel(todayStr)} · 출근 전`;
     document.getElementById('gps-live-timer').textContent = '00:00:00';
     btnIn.disabled = !isInside; btnOut.disabled = true;
   }
@@ -131,29 +156,42 @@ export function handleGpsClockOut(renderAll) {
 
   const now = new Date();
   const outDateStr = getTodayLocalStr(now);
-  const inDateStr = active.date || outDateStr;
+  const startObj = active.startTimestamp ? new Date(Number(active.startTimestamp)) : null;
+  const inDateStr = (startObj && !Number.isNaN(startObj.getTime()))
+    ? getTodayLocalStr(startObj)
+    : (active.date || outDateStr);
+  const inTimeStr = (startObj && !Number.isNaN(startObj.getTime()))
+    ? getCurrentTimeStr(startObj)
+    : active.startTimeStr;
+  const inTimeSecStr = (startObj && !Number.isNaN(startObj.getTime()))
+    ? getCurrentTimeWithSecStr(startObj)
+    : (active.startTimeSecStr || active.startTimeStr);
+
   let endStr = getCurrentTimeStr(now);
   const endSecStr = getCurrentTimeWithSecStr(now);
-  if (endStr === active.startTimeStr && outDateStr === inDateStr) {
-    endStr = minToTime(timeToMin(active.startTimeStr) + 1);
+  if (endStr === inTimeStr && outDateStr === inDateStr) {
+    endStr = minToTime(timeToMin(inTimeStr) + 1);
   }
 
-  const startKoLabel = formatKoreanDateTimeLabel(inDateStr, active.startTimeSecStr || active.startTimeStr);
+  const startKoLabel = formatKoreanDateTimeLabel(inDateStr, inTimeSecStr);
   const endKoLabel = formatKoreanDateTimeLabel(outDateStr, endSecStr);
   const noteText = inDateStr === outDateStr
     ? `GPS 실시간 출퇴근 (${startKoLabel} ~ ${endKoLabel})`
     : `GPS 야간 출퇴근 (${startKoLabel} ~ ${endKoLabel})`;
 
+  const grace = getStoreGraceOptions();
   const newRec = makeAtt(
     Date.now(),
     emp.id,
     inDateStr,
-    active.startTimeStr,
+    inTimeStr,
     endStr,
     emp.scheduledStart,
     emp.scheduledEnd,
     'GPS',
-    noteText
+    noteText,
+    false,
+    grace
   );
   state.appData.attendances.push(newRec);
   delete state.appData.activeShifts[emp.id];
@@ -164,7 +202,12 @@ export function handleGpsClockOut(renderAll) {
 
   saveData();
   renderAll();
-  showToast(`📍 퇴근 확인 완료! (${startKoLabel} ~ ${endKoLabel})`, 'success');
+
+  if (newRec.approvalStatus === 'pending') {
+    showToast(`⏳ 퇴근 확인 완료! 허용시간(${grace.earlyGraceMin}분/${grace.lateGraceMin}분)을 초과해 사장님 확인 요청으로 접수되었습니다.`, 'warning');
+  } else {
+    showToast(`📍 퇴근 확인 완료! 계약시간 기준(${newRec.approvedStart}~${newRec.approvedEnd})으로 자동 인정되었습니다.`, 'success');
+  }
 }
 
 export function handleSimulateEarlyClockOut(renderAll) {
@@ -174,14 +217,29 @@ export function handleSimulateEarlyClockOut(renderAll) {
   const todayStr = getTodayLocalStr(now);
   const schedS = emp.scheduledStart || '17:00', schedE = emp.scheduledEnd || '22:00';
   const earlyActualStart = minToTime(timeToMin(schedS) - 60);
-  state.appData.attendances.push(makeAtt(Date.now(), emp.id, todayStr, earlyActualStart, schedE, schedS, schedE, 'GPS', '오픈 준비 지원을 위해 1시간 일찍 출근했습니다.'));
+  const grace = getStoreGraceOptions();
+  state.appData.attendances.push(
+    makeAtt(
+      Date.now(),
+      emp.id,
+      todayStr,
+      earlyActualStart,
+      schedE,
+      schedS,
+      schedE,
+      'GPS',
+      '오픈 준비 지원을 위해 1시간 일찍 출근했습니다.',
+      false,
+      grace
+    )
+  );
   delete state.appData.activeShifts[emp.id];
   state.uiState.calYear = now.getFullYear();
   state.uiState.calMonth = now.getMonth() + 1;
   state.uiState.calSelectedDate = todayStr;
   saveData();
   renderAll();
-  showToast(`⚡ 조기출근(${formatKoreanDateTimeLabel(todayStr, earlyActualStart)}~${schedE}) 기록! 사장님 승인 전까지 계약시간만 적용됩니다.`, 'success');
+  showToast(`⚡ 조기출근(${formatKoreanDateTimeLabel(todayStr, earlyActualStart)}~${schedE}) 기록! 허용시간 초과로 승인 요청이 접수되었습니다.`, 'success');
 }
 
 export function handleSimulate4hClockOut(renderAll) {
@@ -191,7 +249,22 @@ export function handleSimulate4hClockOut(renderAll) {
   const todayStr = getTodayLocalStr(now);
   const schedS = emp.scheduledStart || '17:00', schedE = emp.scheduledEnd || '22:00';
   const end4h = minToTime(timeToMin(schedS) + 240);
-  state.appData.attendances.push(makeAtt(Date.now(), emp.id, todayStr, schedS, end4h, schedS, schedE, 'GPS', '테스트용 4시간 근무 퇴근'));
+  const grace = getStoreGraceOptions();
+  state.appData.attendances.push(
+    makeAtt(
+      Date.now(),
+      emp.id,
+      todayStr,
+      schedS,
+      end4h,
+      schedS,
+      schedE,
+      'GPS',
+      '테스트용 4시간 근무 퇴근',
+      false,
+      grace
+    )
+  );
   delete state.appData.activeShifts[emp.id];
   state.uiState.calYear = now.getFullYear();
   state.uiState.calMonth = now.getMonth() + 1;
@@ -206,6 +279,11 @@ export function updateLiveTimerTick() {
   const todayStr = getTodayLocalStr(now);
   const nowKoLabel = formatKoreanDateTimeLabel(todayStr, getCurrentTimeWithSecStr(now));
 
+  const clockBadge = document.getElementById('gps-live-clock-badge');
+  if (clockBadge) {
+    clockBadge.textContent = `🕒 현재 ${nowKoLabel}`;
+  }
+
   const emp = state.appData?.employees?.find(e => e.id === state.uiState.selectedWorkerId);
   const active = emp ? state.appData.activeShifts?.[emp.id] : null;
   const statusEl = document.getElementById('gps-shift-status-text');
@@ -213,13 +291,13 @@ export function updateLiveTimerTick() {
 
   if (!active) {
     if (statusEl) {
-      statusEl.innerHTML = `현재 상태: 출근 전 <span class="text-amber-300 text-[11px] tabular-nums">· 현재 ${nowKoLabel}</span>`;
+      statusEl.innerHTML = `현재 상태: 출근 전 <span class="text-amber-300 text-xs font-black tabular-nums">· ${nowKoLabel}</span>`;
     }
     return;
   }
 
   if (statusEl) {
-    statusEl.innerHTML = `<span class="text-emerald-400">🟢 실시간 근무 중</span> <span class="text-slate-300 text-[11px] tabular-nums">· 현재 ${nowKoLabel}</span>`;
+    statusEl.innerHTML = `<span class="text-emerald-400">🟢 실시간 근무 중</span> <span class="text-slate-300 text-xs tabular-nums">· ${nowKoLabel}</span>`;
   }
   if (!timerEl) return;
   const elapsedSec = Math.max(0, Math.floor((Date.now() - active.startTimestamp) / 1000));

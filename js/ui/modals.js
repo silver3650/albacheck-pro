@@ -132,12 +132,10 @@ export function handlePostKakaoOAuthReturn(switchMode) {
 
     const ownedStores = getBossOwnedStores(name, phone);
     if (ownedStores.length === 0) {
-      // 신규 사장님: 곧바로 매장정보 + 구독 플랜 선택 모달 오픈
       closeOnboardingPage();
       openStoreInfoModal(true);
       showToast(`🎉 ${name} 사장님 가입 완료! 매장정보와 구독 플랜을 선택해 매장을 개설하세요.`, 'success');
     } else {
-      // 기존 운영 매장이 있는 경우 매장 선택 패널 표시
       openOnboardingPage();
       document.getElementById('ob-step-1')?.classList.add('hidden');
       document.getElementById('ob-boss-login-panel')?.classList.remove('hidden');
@@ -147,7 +145,6 @@ export function handlePostKakaoOAuthReturn(switchMode) {
     return true;
   }
 
-  // 알바생 회원가입 복귀: 이름·전화번호가 이미 입력되었으므로 곧바로 근무 매장 선택 화면 표시
   pendingWorkerAuth = { name, phone };
   const inviteCode = signupIntent.inviteCode || getInviteCodeFromUrl();
   if (inviteCode) {
@@ -604,7 +601,7 @@ export function openOnboardingPage(options = null) {
     }
     if (featureEl) {
       featureEl.innerHTML = `
-        <div>✅ GPS 반경 내 출퇴근 & 미협의 조기출근 자동 제한</div>
+        <div>✅ GPS 반경 내 출퇴근 & 허용시간 내 계약시간 자동 인정</div>
         <div>✅ 주 15시간 주휴수당·4대보험·임금명세서 원클릭</div>
         <div>✅ 업종별 필수서류(근로계약서·보건증) 자동 압축보관</div>
       `;
@@ -682,11 +679,6 @@ function renderBossOwnedStoresStep() {
   document.getElementById('ob-boss-stores-step')?.classList.remove('hidden');
 }
 
-/**
- * 사장님 이름 + 전화번호 입력 제출 처리:
- * - 기존 운영 매장이 있으면 매장 선택 화면 표시
- * - 신규 사장님(매장 0개)이면 곧바로 매장 생성(매장정보·구독 플랜 선택) 모달 오픈
- */
 export function submitBossKakaoAuth(e) {
   e.preventDefault();
   const nameEl = document.getElementById('ob-boss-login-name');
@@ -828,6 +820,8 @@ export function submitOnboardingStoreCreate(e, switchMode) {
       lat: 37.444916,
       lng: 127.138868,
       radius: 100,
+      earlyGraceMin: 15,
+      lateGraceMin: 15,
       bizLicenseImg: tempBizLicenseDataUrl || null
     },
     subscription: initialSub,
@@ -1523,6 +1517,8 @@ export function copyFormattedInviteMessage() {
 export function openWorkerMyStoreModal() {
   if (!state.appData) return;
   const g = state.appData.storeGps || {};
+  const earlyGrace = g.earlyGraceMin ?? 15;
+  const lateGrace = g.lateGraceMin ?? 15;
   document.getElementById('worker-mystore-body').innerHTML = `
     <div class="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1">
       <div class="text-xs font-black text-emerald-700">현재 소속 근무지</div>
@@ -1534,6 +1530,7 @@ export function openWorkerMyStoreModal() {
       <div class="flex justify-between"><span class="text-slate-500">매장 연락처:</span><span class="font-bold text-slate-800">${g.phone || '-'}</span></div>
       <div class="pt-1 border-t border-slate-200"><span class="text-slate-500 block mb-0.5">근무지 주소:</span><span class="font-bold text-slate-900">${g.address || '-'}</span></div>
       <div class="pt-1 border-t border-slate-200 flex justify-between"><span class="text-slate-500">GPS 출퇴근 반경:</span><span class="font-black text-emerald-700">${g.radius || 100}m 이내 인증</span></div>
+      <div class="pt-1 border-t border-slate-200 flex justify-between"><span class="text-slate-500">자동 계약시간 인정:</span><span class="font-black text-brand-700">출근 ${earlyGrace}분 전 ~ 퇴근 ${lateGrace}분 후</span></div>
     </div>
   `;
   document.getElementById('worker-mystore-modal')?.classList.remove('hidden');
@@ -1566,7 +1563,7 @@ export function openStoreInfoModal(isNewStore = false) {
   document.getElementById('sg-is-new').value = isNewStore ? 'true' : 'false';
   document.getElementById('sg-modal-title').textContent = isNewStore
     ? '🏪 신규 매장 생성 — 매장정보 · 구독 플랜 선택'
-    : '🏪 매장설정 및 GPS 반경 관리';
+    : '🏪 매장설정 및 GPS · 허용시간 관리';
 
   const ocrBox = document.getElementById('sg-ocr-status');
   if (ocrBox) { ocrBox.classList.add('hidden'); ocrBox.innerHTML = ''; }
@@ -1577,6 +1574,9 @@ export function openStoreInfoModal(isNewStore = false) {
 
   const planWrap = document.getElementById('sg-plan-wrap');
   if (planWrap) planWrap.classList.toggle('hidden', !isNewStore);
+
+  const earlyGraceEl = document.getElementById('sg-early-grace');
+  const lateGraceEl = document.getElementById('sg-late-grace');
 
   if (isNewStore) {
     const randCode = 'SHOP-' + Math.floor(1000 + Math.random() * 9000);
@@ -1590,6 +1590,8 @@ export function openStoreInfoModal(isNewStore = false) {
     document.getElementById('sg-bizno').value = '';
     if (phoneEl) phoneEl.value = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || '';
     document.getElementById('sg-address').value = '';
+    if (earlyGraceEl) earlyGraceEl.value = '15';
+    if (lateGraceEl) lateGraceEl.value = '15';
     document.getElementById('sg-lat').value = state.appData?.storeGps?.lat || 37.444916;
     document.getElementById('sg-lng').value = state.appData?.storeGps?.lng || 127.138868;
     document.getElementById('sg-radius').value = '100';
@@ -1604,6 +1606,8 @@ export function openStoreInfoModal(isNewStore = false) {
     document.getElementById('sg-bizno').value = g.bizNumber || '';
     if (phoneEl) phoneEl.value = g.phone || '';
     document.getElementById('sg-address').value = g.address || '';
+    if (earlyGraceEl) earlyGraceEl.value = String(g.earlyGraceMin ?? 15);
+    if (lateGraceEl) lateGraceEl.value = String(g.lateGraceMin ?? 15);
     document.getElementById('sg-lat').value = g.lat ?? 37.444916;
     document.getElementById('sg-lng').value = g.lng ?? 127.138868;
     document.getElementById('sg-radius').value = String(g.radius || 100);
@@ -1665,6 +1669,11 @@ export function saveStoreInfoForm(e, renderAll) {
   const workplaceSize = document.getElementById('sg-size')?.value || 'under5';
   const boundOwnerPhone = state.uiState.bossProfile?.phone || pendingBossAuth?.phone || phone;
 
+  const rawEarly = document.getElementById('sg-early-grace')?.value;
+  const rawLate = document.getElementById('sg-late-grace')?.value;
+  const earlyGraceMin = rawEarly !== undefined && rawEarly !== '' ? Math.max(0, Number(rawEarly)) : 15;
+  const lateGraceMin = rawLate !== undefined && rawLate !== '' ? Math.max(0, Number(rawLate)) : 15;
+
   const storePayload = {
     name: document.getElementById('sg-name').value.trim(),
     bizType: document.getElementById('sg-biz-type')?.value || 'food',
@@ -1676,6 +1685,8 @@ export function saveStoreInfoForm(e, renderAll) {
     lat: Number(document.getElementById('sg-lat').value),
     lng: Number(document.getElementById('sg-lng').value),
     radius: Number(document.getElementById('sg-radius').value),
+    earlyGraceMin,
+    lateGraceMin,
     bizLicenseImg: tempBizLicenseDataUrl || (!isNew ? state.appData?.storeGps?.bizLicenseImg : null) || null
   };
 
@@ -1730,7 +1741,7 @@ export function saveStoreInfoForm(e, renderAll) {
     saveData();
     document.getElementById('store-gps-modal')?.classList.add('hidden');
     if (typeof renderAll === 'function') renderAll();
-    showToast(`🏪 [${storePayload.name}] 매장 정보가 저장되었습니다.`, 'success');
+    showToast(`🏪 [${storePayload.name}] 매장 설정(출근 ${earlyGraceMin}분 전 / 퇴근 ${lateGraceMin}분 후 자동인정)이 저장되었습니다.`, 'success');
   }
 }
 

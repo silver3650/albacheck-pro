@@ -1,9 +1,16 @@
 import { timeToMin, minToTime, calcStayHours, calcLegalBreakMin, getWeekKey } from './helpers.js';
 
+function resolveGraceMinutes(val, fallback = 15) {
+  if (val === undefined || val === null || val === '') return fallback;
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.max(0, num) : fallback;
+}
+
 /**
- * 실제 출퇴근 시간과 기본 계약시간을 비교해 승인 전 인정 근무시간 및 조기·연장 시간 산출
+ * 실제 출퇴근 시간과 기본 계약시간, 매장별 허용 유예시간(출근 전/퇴근 후 N분)을 비교해
+ * 인정 근무시간 및 승인 필요 여부를 산출
  */
-export function computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd) {
+export function computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd, graceOptions = {}) {
   let aS = timeToMin(actualStart);
   let aE = timeToMin(actualEnd);
   if (aE <= aS) aE += 1440;
@@ -12,8 +19,24 @@ export function computeCappedSchedule(actualStart, actualEnd, schedStart, schedE
   let sE = timeToMin(schedEnd);
   if (sE <= sS) sE += 1440;
 
-  const earlyMin = Math.max(0, sS - aS);
-  const lateMin = Math.max(0, aE - sE);
+  // 자정 전후(예: 00:00 출근인데 23:50 체크) 날짜 경계 보정
+  if (sS - aS < -720) {
+    aS -= 1440;
+    aE -= 1440;
+  } else if (aS - sS < -720) {
+    aS += 1440;
+    aE += 1440;
+  }
+
+  const earlyGrace = resolveGraceMinutes(graceOptions?.earlyGraceMin, 15);
+  const lateGrace = resolveGraceMinutes(graceOptions?.lateGraceMin, 15);
+
+  const rawEarlyMin = Math.max(0, sS - aS);
+  const rawLateMin = Math.max(0, aE - sE);
+
+  // 허용 유예시간 이내의 출퇴근은 승인 요청 없이 계약시간 그대로 인정
+  const earlyMin = rawEarlyMin > earlyGrace ? rawEarlyMin : 0;
+  const lateMin = rawLateMin > lateGrace ? rawLateMin : 0;
 
   const appS = Math.max(aS, sS);
   const appE = Math.min(aE, sE);
@@ -26,13 +49,34 @@ export function computeCappedSchedule(actualStart, actualEnd, schedStart, schedE
   const autoBreakMin = calcLegalBreakMin(stayH);
   const approvalStatus = (earlyMin > 0 || lateMin > 0) ? 'pending' : 'normal';
 
-  return { approvedStart, approvedEnd, earlyMin, lateMin, autoBreakMin, approvalStatus };
+  return {
+    approvedStart,
+    approvedEnd,
+    earlyMin,
+    lateMin,
+    rawEarlyMin,
+    rawLateMin,
+    autoBreakMin,
+    approvalStatus
+  };
 }
 
 /**
  * 단일 근태 레코드 객체 생성
  */
-export function makeAtt(id, empId, date, actualStart, actualEnd, schedStart, schedEnd, source = 'MANUAL', workerNote = '', absent = false) {
+export function makeAtt(
+  id,
+  empId,
+  date,
+  actualStart,
+  actualEnd,
+  schedStart,
+  schedEnd,
+  source = 'MANUAL',
+  workerNote = '',
+  absent = false,
+  graceOptions = {}
+) {
   if (absent) {
     return {
       id,
@@ -53,7 +97,7 @@ export function makeAtt(id, empId, date, actualStart, actualEnd, schedStart, sch
       absent: true
     };
   }
-  const cap = computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd);
+  const cap = computeCappedSchedule(actualStart, actualEnd, schedStart, schedEnd, graceOptions);
   return {
     id,
     empId,

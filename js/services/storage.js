@@ -171,6 +171,8 @@ export function createInitialData() {
       lat: 37.444916,
       lng: 127.138868,
       radius: 100,
+      earlyGraceMin: 15,
+      lateGraceMin: 15,
       bizLicenseImg: null
     },
     employees: [
@@ -248,6 +250,8 @@ export function createInitialData() {
       lat: 37.402056,
       lng: 127.108662,
       radius: 100,
+      earlyGraceMin: 15,
+      lateGraceMin: 15,
       bizLicenseImg: null
     },
     employees: [
@@ -408,7 +412,6 @@ async function pushRootDataToSupabase(rootData) {
     updated_at: nowIso
   }));
 
-  // 플랫폼 공통 약관·개인정보 처리방침·사업자 정보 설정 행 함께 동기화
   const normalizedCfg = savePlatformConfigLocal(rootData.platformConfig || loadPlatformConfigLocal());
   storePayload.push({
     id: PLATFORM_CONFIG_ID,
@@ -483,7 +486,6 @@ async function pushRootDataToSupabase(rootData) {
     });
   });
 
-  // 1. Upsert 순서: stores -> employees -> attendances / active_shifts (외래키 제약 준수)
   if (storePayload.length > 0) {
     const { error } = await supabase.from('stores').upsert(storePayload, { onConflict: 'id' });
     if (error) throw error;
@@ -501,7 +503,6 @@ async function pushRootDataToSupabase(rootData) {
     if (error) throw error;
   }
 
-  // 2. 로컬에서 삭제된 레코드를 클라우드에서도 정리
   const keepStoreIds = new Set(storePayload.map(s => s.id));
   const keepEmpIds = new Set(empPayload.map(e => e.id));
   const keepAttIds = new Set(attPayload.map(a => a.id));
@@ -599,7 +600,6 @@ export const StorageService = {
     if (shiftsRes.error) throw shiftsRes.error;
 
     const realStoreRows = (storesRes.data || []).filter(s => s.id !== PLATFORM_CONFIG_ID);
-    // 최초 실행 시 DB가 비어 있으면 로컬 초기 샘플 데이터를 클라우드에 시딩
     if (realStoreRows.length === 0) {
       const seedData = this.loadRootData();
       await pushRootDataToSupabase(seedData);
